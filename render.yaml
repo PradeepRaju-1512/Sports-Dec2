@@ -1,0 +1,59 @@
+services:
+  - type: web
+    name: iiitt-sports-platform
+    runtime: node
+    # Standard plan (2 GB RAM / 1 vCPU) recommended for 1,200+ concurrent campus SSE streams
+    plan: standard
+    buildCommand: npm install && npm run build
+    preDeployCommand: npm run db:push
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ENABLE_DEMO_SWITCHER
+        value: "false"
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: iiitt-sports-db
+          property: connectionString
+      - key: PG_POOL_MAX
+        value: "25"
+      - key: PG_STATEMENT_TIMEOUT_MS
+        value: "8000"
+      - key: ACTOR_CACHE_TTL_MS
+        value: "15000"
+      - key: MAX_SSE_PER_IP
+        value: "2000"
+      - key: MAX_TOTAL_SSE_CLIENTS
+        value: "2500"
+      - key: OAUTH_RATE_LIMIT_PER_MIN
+        value: "600"
+      - key: CORS_ORIGIN
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        sync: false
+      - key: UPLOAD_DIR
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_PUBLIC_URL
+        sync: false
+
+databases:
+  - name: iiitt-sports-db
+    plan: standard
