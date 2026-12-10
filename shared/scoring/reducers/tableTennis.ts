@@ -239,7 +239,7 @@ export function reduceTableTennis(
       : (totalPts % 2 === 0 ? firstServer : secondServer);
     serveNumberInTurn = 1;
     serveTotalInTurn = 1;
-    serveBlockIndex = Math.floor(totalPts / 2) + postPts;
+    serveBlockIndex = Math.floor(basePts / 2) + postPts;
   } else {
     const turnIdx = Math.floor(totalPts / 2);
     serverSide = turnIdx % 2 === 0 ? firstServer : secondServer;

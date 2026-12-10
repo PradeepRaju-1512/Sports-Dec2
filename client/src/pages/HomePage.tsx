@@ -1,10 +1,25 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Calendar, History, Users } from "lucide-react";
+import { Calendar, History, Radio, Users } from "lucide-react";
 import { useApp } from "../context/AppContext.tsx";
 import { apiFetch, formatIST } from "../lib/api.ts";
 import { getClubImagePaths, getHeroImagePaths } from "../lib/themeImages.ts";
 import { UrgentBannerEditor } from "../components/UrgentBannerEditor.tsx";
+import { Modal } from "../components/Modal.tsx";
+
+interface LiveMatchTickerItem {
+  id: number;
+  roundLabel: string;
+  venue: string;
+  scoreSummary: string | null;
+  sport?: { name: string } | null;
+  teamA?: { shortCode: string; name: string } | null;
+  teamB?: { shortCode: string; name: string } | null;
+  customTeamAName?: string | null;
+  customTeamBName?: string | null;
+  teamAShortCode?: string | null;
+  teamBShortCode?: string | null;
+}
 
 interface ClubCard {
   id: number;
@@ -32,6 +47,7 @@ export function HomePage() {
   const [noticeBody, setNoticeBody] = useState("");
   const [isUrgent, setIsUrgent] = useState(false);
   const [notifyEveryone, setNotifyEveryone] = useState(false);
+  const [liveMatches, setLiveMatches] = useState<LiveMatchTickerItem[]>([]);
 
   const loadClubs = useCallback(() => {
     setClubsLoading(true);
@@ -54,13 +70,16 @@ export function HomePage() {
   }, [loadClubs]);
 
   useEffect(() => {
-    if (!showNoticeModal) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setShowNoticeModal(false);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [showNoticeModal]);
+    if (!bootstrap?.hasLiveMatches) {
+      setLiveMatches([]);
+      return;
+    }
+    apiFetch<{ matches: Array<LiveMatchTickerItem & { status: string }> }>("/api/matches")
+      .then((res) => {
+        setLiveMatches((res.matches ?? []).filter((m) => m.status === "LIVE").slice(0, 6));
+      })
+      .catch(() => {});
+  }, [bootstrap?.hasLiveMatches]);
 
   const wordCount = noticeTitle.trim().split(/\s+/).filter(Boolean).length;
 
@@ -261,6 +280,50 @@ export function HomePage() {
 
       {/* 2. Centered Editorial Column */}
       <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-8 space-y-6">
+        {/* Live Now on Campus Ticker */}
+        {bootstrap?.hasLiveMatches && liveMatches.length > 0 && (
+          <section className="rdr-panel rdr-border-crimson p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-[#DC2626]">
+                <Radio className="w-4 h-4 animate-pulse shrink-0" />
+                Live Now on Campus ({liveMatches.length})
+              </div>
+              <Link
+                to="/matches?tab=live"
+                className="text-[11px] font-semibold uppercase tracking-wider text-[#D97706] hover:underline"
+              >
+                All Live Matches &rarr;
+              </Link>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {liveMatches.map((m) => {
+                const codeA = m.teamA?.shortCode ?? m.teamAShortCode ?? m.customTeamAName ?? "TEAM A";
+                const codeB = m.teamB?.shortCode ?? m.teamBShortCode ?? m.customTeamBName ?? "TEAM B";
+                return (
+                  <Link
+                    key={m.id}
+                    to={`/matches/${m.id}`}
+                    className="p-3 rounded bg-[#0D0D0F] border border-white/10 hover:border-[#DC2626]/60 transition space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[10px]">
+                      <span className="font-bold uppercase tracking-wider text-[#D97706] truncate">
+                        {m.sport?.name ?? "Match"} &bull; {m.roundLabel}
+                      </span>
+                      <span className="text-[#8B8680] shrink-0 truncate max-w-[120px]">{m.venue}</span>
+                    </div>
+                    <div className="text-sm font-bold text-[#F5F2EB]">
+                      {codeA} vs {codeB}
+                    </div>
+                    <div className="text-xs font-mono text-[#F59E0B] truncate">
+                      {m.scoreSummary || "Live — In Progress"}
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {/* Announcements & Notices */}
         <section className="rdr-panel p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -363,77 +426,75 @@ export function HomePage() {
       </div>
 
       {/* Notice / <=5-word Banner Modal */}
-      {showNoticeModal && (
-        <div className="fixed inset-0 z-[80] bg-black/80 flex items-center justify-center p-4">
-          <div className="rdr-panel rdr-border-crimson max-w-md w-full p-5 space-y-4">
-            <h3 className="text-base font-bold uppercase tracking-wider text-[#F5F2EB]">
-              Publish Campus Notice
-            </h3>
-            <form onSubmit={publishNotice} className="space-y-3">
-              <label className="flex items-center gap-2 text-xs text-[#D97706] font-semibold">
-                <input
-                  type="checkbox"
-                  checked={isUrgent}
-                  onChange={(e) => setIsUrgent(e.target.checked)}
-                />
-                Set as Top Urgent Alert Banner (Strict 5-word limit)
-              </label>
-              <div>
-                <div className="flex justify-between text-xs text-[#D6CFC2] mb-1">
-                  <span>Title / Banner Text</span>
-                  {isUrgent && (
-                    <span className={wordCount > 5 ? "text-[#DC2626] font-bold" : "text-[#10B981]"}>
-                      {wordCount} / 5 words
-                    </span>
-                  )}
-                </div>
-                <input
-                  type="text"
-                  required
-                  value={noticeTitle}
-                  onChange={(e) => setNoticeTitle(e.target.value)}
-                  placeholder={isUrgent ? "SEMESTER SPORTS TRIALS & CLUB" : "Notice headline"}
-                  className="w-full bg-[#0D0D0F] border border-white/15 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-[#D6CFC2] block mb-1">Details</label>
-                <textarea
-                  rows={3}
-                  value={noticeBody}
-                  onChange={(e) => setNoticeBody(e.target.value)}
-                  placeholder="Brief notice details..."
-                  className="w-full bg-[#0D0D0F] border border-white/15 px-3 py-2 text-sm"
-                />
-              </div>
-              <label className="flex items-center gap-2 text-xs text-[#D6CFC2]">
-                <input
-                  type="checkbox"
-                  checked={notifyEveryone}
-                  onChange={(e) => setNotifyEveryone(e.target.checked)}
-                />
-                Notify everyone via in-app notification bell
-              </label>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowNoticeModal(false)}
-                  className="px-3 py-1.5 bg-white/10 text-xs"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isUrgent && (wordCount === 0 || wordCount > 5)}
-                  className="px-4 py-1.5 bg-[#B91C1C] hover:bg-[#DC2626] disabled:opacity-40 text-xs font-semibold uppercase"
-                >
-                  Publish
-                </button>
-              </div>
-            </form>
+      <Modal
+        open={showNoticeModal}
+        onClose={() => setShowNoticeModal(false)}
+        title="Publish Campus Notice"
+        variant="crimson"
+      >
+        <form onSubmit={publishNotice} className="space-y-3">
+          <label className="flex items-center gap-2 text-xs text-[#D97706] font-semibold">
+            <input
+              type="checkbox"
+              checked={isUrgent}
+              onChange={(e) => setIsUrgent(e.target.checked)}
+            />
+            Set as Top Urgent Alert Banner (Strict 5-word limit)
+          </label>
+          <div>
+            <div className="flex justify-between text-xs text-[#D6CFC2] mb-1">
+              <span>Title / Banner Text</span>
+              {isUrgent && (
+                <span className={wordCount > 5 ? "text-[#DC2626] font-bold" : "text-[#10B981]"}>
+                  {wordCount} / 5 words
+                </span>
+              )}
+            </div>
+            <input
+              type="text"
+              required
+              value={noticeTitle}
+              onChange={(e) => setNoticeTitle(e.target.value)}
+              placeholder={isUrgent ? "SEMESTER SPORTS TRIALS & CLUB" : "Notice headline"}
+              className="w-full bg-[#0D0D0F] border border-white/15 px-3 py-2 text-sm"
+            />
           </div>
-        </div>
-      )}
+          <div>
+            <label className="text-xs text-[#D6CFC2] block mb-1">Details</label>
+            <textarea
+              rows={3}
+              value={noticeBody}
+              onChange={(e) => setNoticeBody(e.target.value)}
+              placeholder="Brief notice details..."
+              className="w-full bg-[#0D0D0F] border border-white/15 px-3 py-2 text-sm"
+            />
+          </div>
+          <label className="flex items-center gap-2 text-xs text-[#D6CFC2]">
+            <input
+              type="checkbox"
+              checked={notifyEveryone}
+              onChange={(e) => setNotifyEveryone(e.target.checked)}
+            />
+            Notify everyone via in-app notification bell
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowNoticeModal(false)}
+              className="px-3 py-1.5 bg-[#141418] border border-white/15 text-[#D6CFC2] text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isUrgent && (wordCount === 0 || wordCount > 5)}
+              className="px-4 py-1.5 bg-[#B91C1C] hover:bg-[#DC2626] disabled:opacity-40 text-xs font-semibold uppercase text-[#F5F2EB]"
+            >
+              Publish
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

@@ -104,6 +104,9 @@ export function ChessBoardCanvas({
           }
 
           const isWhitePiece = piece ? piece === piece.toUpperCase() : false;
+          const pieceLabel = piece
+            ? `${isWhitePiece ? "White" : "Black"} ${piece.toUpperCase()}`
+            : "empty";
 
           return (
             <button
@@ -111,6 +114,7 @@ export function ChessBoardCanvas({
               type="button"
               disabled={!onSquareClick}
               onClick={() => onSquareClick?.(sq)}
+              aria-label={`Square ${sq} ${pieceLabel}`}
               className={`relative flex items-center justify-center ${bg} ${
                 onSquareClick ? "cursor-pointer hover:brightness-105" : "cursor-default"
               }`}

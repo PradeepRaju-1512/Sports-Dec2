@@ -232,8 +232,15 @@ export function buildCricketScorecard(
 
   let ballEventCount = 0;
 
+  let inSuperOver = false;
   for (const ev of active) {
     const p = ev.payloadJson ?? {};
+    if (ev.eventType === "SUPER_OVER_START" || ev.eventType === "SUPER_OVER_SWITCH") {
+      inSuperOver = true;
+      continue;
+    }
+    if (inSuperOver) continue;
+
     if (ev.eventType === "INNINGS_SWITCH") {
       if (idx === 0) {
         const nextSide: Side =
@@ -267,8 +274,10 @@ export function buildCricketScorecard(
     const extraType = (p.extraType as string | null) ?? null;
     const isWicket = Boolean(p.wicket);
     const wicketType = String(p.wicketType ?? "BOWLED");
+    const isRetiredHurt = isWicket && wicketType.toUpperCase() === "RETIRED_HURT";
     const batterId = p.batterId ? Number(p.batterId) : null;
     const nonStrikerId = p.nonStrikerId ? Number(p.nonStrikerId) : null;
+    const dismissedBatterId = p.dismissedBatterId ? Number(p.dismissedBatterId) : batterId;
     const bowlerId = p.bowlerId ? Number(p.bowlerId) : null;
     const fielderId = p.fielderId ? Number(p.fielderId) : null;
 
@@ -287,7 +296,7 @@ export function buildCricketScorecard(
     if (isBye) inn.extras.b += runs;
     if (isLegBye) inn.extras.lb += runs;
     if (isLegal) inn.legalBalls += 1;
-    if (isWicket) inn.wickets += 1;
+    if (isWicket && !isRetiredHurt) inn.wickets += 1;
 
     if (nonStrikerId) ensureBatter(inn, nonStrikerId);
     if (batterId) {
@@ -298,14 +307,16 @@ export function buildCricketScorecard(
         if (runs === 4) b.fours += 1;
         if (runs === 6) b.sixes += 1;
       }
-      if (isWicket) {
-        b.out = true;
-        b.dismissalText = formatDismissalText(
-          wicketType,
-          bowlerId ? getName(bowlerId) : null,
-          fielderId ? getName(fielderId) : null
-        );
-      }
+    }
+
+    if (isWicket && dismissedBatterId) {
+      const d = ensureBatter(inn, dismissedBatterId);
+      d.out = true;
+      d.dismissalText = formatDismissalText(
+        wicketType,
+        bowlerId ? getName(bowlerId) : null,
+        fielderId ? getName(fielderId) : null
+      );
     }
 
     if (bowlerId) {
@@ -322,7 +333,7 @@ export function buildCricketScorecard(
           bw.currentOverRuns = 0;
         }
       }
-      if (isWicket && wicketType.toUpperCase() !== "RUN_OUT") {
+      if (isWicket && !isRetiredHurt && wicketType.toUpperCase() !== "RUN_OUT") {
         bw.wickets += 1;
       }
     }

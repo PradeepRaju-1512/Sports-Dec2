@@ -53,14 +53,16 @@ export function ArchiveHomePage() {
     apiFetch<{ years: number[] }>("/api/archive/years")
       .then((res) => {
         setYears(res.years);
-        if (!paramYear && res.years.length > 0 && selectedYear === 0) {
-          setSelectedYear(res.years[0]);
+        if (!paramYear && res.years.length > 0) {
+          setSelectedYear((prev) => (prev === 0 ? res.years[0] : prev));
         }
       })
       .catch((err) => {
         notifyToast("error", (err as Error).message || "Failed to load archive years.");
       });
-  }, [paramYear, selectedYear, notifyToast]);
+    // Mount-only fetch for archive year index
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (paramYear) setSelectedYear(Number(paramYear));
@@ -341,7 +343,13 @@ export function ArchiveHomePage() {
 }
 
 interface ArchiveSportDetail {
-  tournament: { id: number; name: string; academicYear: number; completenessStatus: string };
+  tournament: {
+    id: number;
+    name: string;
+    academicYear: number;
+    completenessStatus: string;
+    splitMode?: string;
+  };
   sport: { id: number; name: string; slug: string };
   podium: {
     winner: { id: number; name: string; shortCode: string } | null;
@@ -361,10 +369,11 @@ interface ArchiveSportDetail {
     goalDiff: number;
     setsWon: number;
     setsLost: number;
-    team: { name: string } | null;
+    team: { name: string; track?: string } | null;
   }>;
   matches: Array<{
     id: number;
+    track?: string;
     roundLabel: string;
     scoreSummary: string | null;
     resultNote: string | null;
@@ -376,6 +385,7 @@ interface ArchiveSportDetail {
     id: number;
     name: string;
     shortCode: string;
+    track?: string;
     roster: Array<{
       playerProfileId: number;
       displayName: string;
@@ -395,6 +405,7 @@ export function ArchiveSportPage() {
   const { notifyToast } = useApp();
   const [data, setData] = useState<ArchiveSportDetail | null>(null);
   const [selectedTeamId, setSelectedTeamId] = useState<number>(0);
+  const [trackTab, setTrackTab] = useState<"BOYS" | "GIRLS">("BOYS");
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -427,7 +438,13 @@ export function ArchiveSportPage() {
   }
 
   const { tournament, sport, podium, standings, matches, teams } = data;
-  const activeTeam = teams.find((t) => t.id === selectedTeamId) ?? teams[0];
+  const isSeparateGender = tournament.splitMode === "SEPARATE_BOYS_GIRLS";
+  const matchesTrackFilter = (t?: string | null) =>
+    !isSeparateGender || (t ?? "COMBINED") === trackTab;
+  const filteredStandings = standings.filter((s) => matchesTrackFilter(s.team?.track));
+  const filteredMatches = matches.filter((m) => matchesTrackFilter(m.track));
+  const filteredTeams = teams.filter((t) => matchesTrackFilter(t.track));
+  const activeTeam = filteredTeams.find((t) => t.id === selectedTeamId) ?? filteredTeams[0];
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-8">
@@ -490,10 +507,32 @@ export function ArchiveSportPage() {
         </section>
       )}
 
+      {/* Track Toggle Bar (only when SEPARATE_BOYS_GIRLS) */}
+      {isSeparateGender && (
+        <div className="flex items-center gap-2">
+          {(["BOYS", "GIRLS"] as const).map((tr) => (
+            <button
+              key={tr}
+              type="button"
+              onClick={() => setTrackTab(tr)}
+              className={`px-3.5 py-1.5 rounded text-xs font-bold uppercase tracking-wider border transition ${
+                trackTab === tr
+                  ? "bg-[#D97706] text-[#08080A] border-[#D97706]"
+                  : "bg-[#141418] border-white/10 text-[#D6CFC2] hover:border-[#D97706]/50"
+              }`}
+            >
+              {tr === "BOYS" ? "Boys Track" : "Girls Track"}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* 2. MIDDLE: Full Points Table */}
       <section className="rdr-panel rounded-lg p-5 space-y-3">
-        <h2 className="font-editorial text-2xl text-[#F5F2EB]">Final Points Table</h2>
-        {standings.length === 0 ? (
+        <h2 className="font-editorial text-2xl text-[#F5F2EB]">
+          Final Points Table {isSeparateGender ? `(${trackTab === "BOYS" ? "Boys" : "Girls"})` : ""}
+        </h2>
+        {filteredStandings.length === 0 ? (
           <p className="text-xs text-[#8B8680]">Knockout-only record (no league standings table).</p>
         ) : (
           <div className="overflow-x-auto">
@@ -513,7 +552,7 @@ export function ArchiveSportPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
-                {standings.map((s) => (
+                {filteredStandings.map((s) => (
                   <tr key={s.teamId} className="tabular-nums">
                     <td className="py-2.5 pr-3 font-mono text-[#D97706]">{s.rank}</td>
                     <td className="py-2.5 pr-3 font-semibold">{s.team?.name}</td>
@@ -546,7 +585,10 @@ export function ArchiveSportPage() {
             Matches (Final → Opening Match)
           </h2>
           <div className="space-y-2.5">
-            {matches.map((m) => (
+            {filteredMatches.length === 0 ? (
+              <p className="text-xs text-[#8B8680]">No archived matches in this track.</p>
+            ) : (
+              filteredMatches.map((m) => (
               <Link
                 key={m.id}
                 to={`/matches/${m.id}`}
@@ -564,7 +606,8 @@ export function ArchiveSportPage() {
                 )}
                 {m.resultNote && <div className="text-xs text-[#10B981]">{m.resultNote}</div>}
               </Link>
-            ))}
+              ))
+            )}
           </div>
         </div>
 
@@ -577,7 +620,7 @@ export function ArchiveSportPage() {
             onChange={(e) => setSelectedTeamId(Number(e.target.value))}
             className="w-full bg-[#08080A] border border-[#D97706]/50 rounded px-3 py-2 text-xs font-semibold"
           >
-            {teams.map((t) => (
+            {filteredTeams.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name} ({t.shortCode})
               </option>

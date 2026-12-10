@@ -20,12 +20,13 @@ import {
   userRoles,
   users,
 } from "../db/schema.ts";
-import { requireAuth } from "../middleware/auth.ts";
+import { invalidateActorCache, requireAuth } from "../middleware/auth.ts";
 import { hasGlobalSportsAuthority } from "../middleware/rbac.ts";
 import { recordAuditLog } from "../lib/audit.ts";
 import { broadcastSse } from "../lib/sse.ts";
 import { parsePositiveIntId, sanitizeCsvCell } from "../lib/http.ts";
 import { invalidateBootstrapCache } from "./bootstrap.ts";
+import { computeMottContendersForSport, type MottContender } from "../../shared/scoring/mott.ts";
 
 const router = Router();
 
@@ -156,133 +157,22 @@ router.get("/current", async (req, res) => {
     rosterRows.map((r) => [r.playerProfileId, { name: r.displayName, teamId: r.teamId }])
   );
 
-  // Aggregate Man of the Tournament contenders per sport:
-  // MOTM awards × 10 + Goals × 5 + Assists × 3 + Clean Sheets × 3 - YC × 1 - RC × 4
-  const mottContendersBySport: Record<
-    number,
-    Array<{
-      playerProfileId: number;
-      displayName: string;
-      teamName: string;
-      motmCount: number;
-      goals: number;
-      assists: number;
-      cleanSheets: number;
-      yellowCards: number;
-      redCards: number;
-      points: number;
-    }>
-  > = {};
+  // Aggregate Man of the Tournament contenders per sport using sport-aware event scoring
+  const mvpByMatchId = Object.fromEntries(
+    mvpRows.map((mv) => [mv.matchId, mv.playerProfileId])
+  );
+  const mottContendersBySport: Record<number, MottContender[]> = {};
 
   for (const s of configuredSports) {
     const sCompleted = matchRows.filter((m) => m.sportId === s.id && m.status === "COMPLETED");
-    const agg = new Map<
-      number,
-      {
-        playerProfileId: number;
-        displayName: string;
-        teamName: string;
-        motmCount: number;
-        goals: number;
-        assists: number;
-        cleanSheets: number;
-        yellowCards: number;
-        redCards: number;
-      }
-    >();
-
-    const ensureAgg = (pid: number, fallbackTeamId?: number) => {
-      if (!agg.has(pid)) {
-        const meta = rosterNameMap[pid];
-        const tName = meta?.teamId
-          ? teamMap[meta.teamId]?.name ?? "Team"
-          : fallbackTeamId
-          ? teamMap[fallbackTeamId]?.name ?? "Team"
-          : "Team";
-        agg.set(pid, {
-          playerProfileId: pid,
-          displayName: meta?.name ?? `Player #${pid}`,
-          teamName: tName,
-          motmCount: 0,
-          goals: 0,
-          assists: 0,
-          cleanSheets: 0,
-          yellowCards: 0,
-          redCards: 0,
-        });
-      }
-      return agg.get(pid)!;
-    };
-
-    for (const m of sCompleted) {
-      const motmId =
-        m.motmPlayerProfileId ??
-        mvpRows.find((mv) => mv.matchId === m.id)?.playerProfileId ??
-        null;
-      if (motmId) ensureAgg(motmId, m.teamAId ?? undefined).motmCount += 1;
-
-      const mEvents = allMatchEvents.filter((e) => e.matchId === m.id);
-      let goalsA = 0;
-      let goalsB = 0;
-      const ycMap: Record<number, number> = {};
-      for (const ev of mEvents) {
-        const p = (ev.payloadJson ?? {}) as Record<string, unknown>;
-        if (ev.eventType === "GOAL") {
-          const rawSide = p.side === "B" ? "B" : "A";
-          const isOwn = p.goalType === "OWN_GOAL" || Boolean(p.ownGoal);
-          const scoringSide = isOwn ? (rawSide === "A" ? "B" : "A") : rawSide;
-          if (scoringSide === "A") goalsA += 1;
-          else goalsB += 1;
-          const scorerId = Number(p.scorerId ?? 0);
-          const assistId = Number(p.assistId ?? 0);
-          if (scorerId > 0 && !isOwn) {
-            ensureAgg(scorerId, (rawSide === "A" ? m.teamAId : m.teamBId) ?? undefined).goals += 1;
-          }
-          if (assistId > 0 && !isOwn) {
-            ensureAgg(assistId, (rawSide === "A" ? m.teamAId : m.teamBId) ?? undefined).assists += 1;
-          }
-        } else if (ev.eventType === "CARD") {
-          const pid = Number(p.playerId ?? 0);
-          if (pid > 0) {
-            const row = ensureAgg(pid, (p.side === "B" ? m.teamBId : m.teamAId) ?? undefined);
-            if (p.card === "YELLOW") {
-              ycMap[pid] = (ycMap[pid] ?? 0) + 1;
-              row.yellowCards += 1;
-              if (ycMap[pid] >= 2) row.redCards += 1;
-            } else {
-              row.redCards += 1;
-            }
-          }
-        }
-      }
-
-      if (s.slug === "football" && mEvents.length > 0) {
-        if (goalsB === 0 && m.teamAId) {
-          for (const r of rosterRows.filter((rr) => rr.teamId === m.teamAId)) {
-            ensureAgg(r.playerProfileId, m.teamAId).cleanSheets += 1;
-          }
-        }
-        if (goalsA === 0 && m.teamBId) {
-          for (const r of rosterRows.filter((rr) => rr.teamId === m.teamBId)) {
-            ensureAgg(r.playerProfileId, m.teamBId).cleanSheets += 1;
-          }
-        }
-      }
-    }
-
-    mottContendersBySport[s.id] = Array.from(agg.values())
-      .map((c) => ({
-        ...c,
-        points:
-          c.motmCount * 10 +
-          c.goals * 5 +
-          c.assists * 3 +
-          c.cleanSheets * 3 -
-          c.yellowCards * 1 -
-          c.redCards * 4,
-      }))
-      .sort((a, b) => b.points - a.points || b.motmCount - a.motmCount || b.goals - a.goals)
-      .slice(0, 8);
+    mottContendersBySport[s.id] = computeMottContendersForSport({
+      sportSlug: s.slug,
+      completedMatches: sCompleted,
+      matchEvents: allMatchEvents,
+      mvpByMatchId,
+      rosterNameMap,
+      teamMap,
+    });
   }
 
   const nowMs = Date.now();
@@ -600,10 +490,18 @@ router.post("/", requireAuth, async (req, res) => {
               ? "GIRLS"
               : "BOYS"
             : "COMBINED";
+        const isDeadlineExpired =
+          latestAuction.registrationDeadline &&
+          new Date(latestAuction.registrationDeadline).getTime() <= Date.now();
         await tx
           .update(auctions)
           .set({
             tournamentId: t.id,
+            status: "REGISTRATION_OPEN",
+            activePlayerId: null,
+            projectorMode: "STAGE",
+            projectorPaused: false,
+            ...(isDeadlineExpired ? { registrationDeadline: null } : {}),
             splitMode: parsed.data.splitMode,
             activeTrack: nextActiveTrack,
             activeSportId: nextActiveSportId,
@@ -633,6 +531,10 @@ router.post("/", requireAuth, async (req, res) => {
     return t;
   });
 
+  if (parsed.data.setAsCurrent) {
+    invalidateBootstrapCache();
+    broadcastSse("NAV_UPDATED", { currentTournamentId: created.id });
+  }
   if (parsed.data.notifyEveryone) {
     broadcastSse("NOTIFICATION", { tournamentId: created.id });
   }
@@ -714,6 +616,9 @@ async function applyTournamentStatusTransition(
   }
 
   await recordAuditLog(tx, actorId, auditAction, "tournaments", tournamentId, {});
+  if (isFinished) {
+    invalidateActorCache();
+  }
   return row;
 }
 
@@ -1084,67 +989,6 @@ router.post("/:id/teams", requireAuth, async (req, res) => {
   }
 
   const isGlobalAdmin = hasGlobalSportsAuthority(req.actor);
-  let editableTeamId: number | null = null;
-  let existingTeamStatus: string | null = null;
-  if (parsed.data.teamId) {
-    const [targetTeam] = await db
-      .select()
-      .from(teams)
-      .where(
-        and(
-          eq(teams.id, parsed.data.teamId),
-          eq(teams.tournamentId, tournamentId),
-          eq(teams.sportId, parsed.data.sportId)
-        )
-      )
-      .limit(1);
-    if (!targetTeam) {
-      res.status(404).json({ error: "Team to edit not found for this tournament and sport." });
-      return;
-    }
-    if (!isGlobalAdmin && targetTeam.captainUserId !== req.actor!.id) {
-      res.status(403).json({ error: "You can only edit your own team submission." });
-      return;
-    }
-    if (
-      !isGlobalAdmin &&
-      targetTeam.submissionStatus !== "DRAFT" &&
-      targetTeam.submissionStatus !== "CHANGES_REQUESTED"
-    ) {
-      res.status(409).json({ error: "Only DRAFT or CHANGES_REQUESTED teams can be edited and resubmitted." });
-      return;
-    }
-    editableTeamId = targetTeam.id;
-    existingTeamStatus = targetTeam.submissionStatus;
-  } else if (!hasGlobalSportsAuthority(req.actor)) {
-    const existingOwn = await db
-      .select({ id: teams.id, submissionStatus: teams.submissionStatus })
-      .from(teams)
-      .where(
-        and(
-          eq(teams.tournamentId, tournamentId),
-          eq(teams.sportId, parsed.data.sportId),
-          eq(teams.captainUserId, req.actor!.id)
-        )
-      );
-    const blockingTeam = existingOwn.find(
-      (t) =>
-        t.submissionStatus !== "REJECTED" &&
-        t.submissionStatus !== "DRAFT" &&
-        t.submissionStatus !== "CHANGES_REQUESTED"
-    );
-    if (blockingTeam) {
-      res.status(409).json({ error: "You have already submitted a team for this sport in this tournament." });
-      return;
-    }
-    const editableTeam = existingOwn.find(
-      (t) => t.submissionStatus === "DRAFT" || t.submissionStatus === "CHANGES_REQUESTED"
-    );
-    if (editableTeam) {
-      editableTeamId = editableTeam.id;
-    }
-  }
-
   const uniquePlayerIds = Array.from(new Set(parsed.data.playerProfileIds));
   if (
     !isGlobalAdmin &&
@@ -1158,37 +1002,12 @@ router.post("/:id/teams", requireAuth, async (req, res) => {
   }
 
   if (
-    !editableTeamId &&
+    !parsed.data.teamId &&
     tournament.splitMode === "SEPARATE_BOYS_GIRLS" &&
     parsed.data.track !== "BOYS" &&
     parsed.data.track !== "GIRLS"
   ) {
     res.status(400).json({ error: "Please select Gender (Boys or Girls) for Separate-by-Gender team registration." });
-    return;
-  }
-
-  // Prevent placing the same student on two teams in the same tournament + sport
-  const duplicateRosterRows = await db
-    .select({
-      playerProfileId: teamRosters.playerProfileId,
-      teamId: teams.id,
-      teamName: teams.name,
-    })
-    .from(teamRosters)
-    .innerJoin(teams, eq(teamRosters.teamId, teams.id))
-    .where(
-      and(
-        eq(teams.tournamentId, tournamentId),
-        eq(teams.sportId, parsed.data.sportId),
-        ne(teams.submissionStatus, "REJECTED"),
-        inArray(teamRosters.playerProfileId, uniquePlayerIds),
-        ...(editableTeamId ? [ne(teams.id, editableTeamId)] : [])
-      )
-    );
-  if (duplicateRosterRows.length > 0) {
-    res.status(409).json({
-      error: `One or more selected players are already registered on another team (${duplicateRosterRows[0].teamName}) for this sport.`,
-    });
     return;
   }
 
@@ -1198,6 +1017,7 @@ router.post("/:id/teams", requireAuth, async (req, res) => {
       profileId: playerProfiles.id,
       userId: users.id,
       accountType: users.accountType,
+      gender: playerProfiles.gender,
     })
     .from(playerProfiles)
     .innerJoin(users, eq(playerProfiles.userId, users.id))
@@ -1227,7 +1047,138 @@ router.post("/:id/teams", requireAuth, async (req, res) => {
     return;
   }
 
-  const saved = await db.transaction(async (tx) => {
+  const txOutcome = await db.transaction(async (tx) => {
+    await tx
+      .select({ id: tournaments.id })
+      .from(tournaments)
+      .where(eq(tournaments.id, tournamentId))
+      .for("update")
+      .limit(1);
+
+    let editableTeamId: number | null = null;
+    let existingTeamStatus: string | null = null;
+    let existingTeamTrack: string | null = null;
+    if (parsed.data.teamId) {
+      const [targetTeam] = await tx
+        .select()
+        .from(teams)
+        .where(
+          and(
+            eq(teams.id, parsed.data.teamId),
+            eq(teams.tournamentId, tournamentId),
+            eq(teams.sportId, parsed.data.sportId)
+          )
+        )
+        .for("update")
+        .limit(1);
+      if (!targetTeam) {
+        return {
+          ok: false as const,
+          status: 404,
+          error: "Team to edit not found for this tournament and sport.",
+        };
+      }
+      if (!isGlobalAdmin && targetTeam.captainUserId !== req.actor!.id) {
+        return {
+          ok: false as const,
+          status: 403,
+          error: "You can only edit your own team submission.",
+        };
+      }
+      if (
+        !isGlobalAdmin &&
+        targetTeam.submissionStatus !== "DRAFT" &&
+        targetTeam.submissionStatus !== "CHANGES_REQUESTED"
+      ) {
+        return {
+          ok: false as const,
+          status: 409,
+          error: "Only DRAFT or CHANGES_REQUESTED teams can be edited and resubmitted.",
+        };
+      }
+      editableTeamId = targetTeam.id;
+      existingTeamStatus = targetTeam.submissionStatus;
+      existingTeamTrack = targetTeam.track;
+    } else if (!isGlobalAdmin) {
+      const existingOwn = await tx
+        .select({ id: teams.id, submissionStatus: teams.submissionStatus })
+        .from(teams)
+        .where(
+          and(
+            eq(teams.tournamentId, tournamentId),
+            eq(teams.sportId, parsed.data.sportId),
+            eq(teams.captainUserId, req.actor!.id)
+          )
+        );
+      const blockingTeam = existingOwn.find(
+        (t) =>
+          t.submissionStatus !== "REJECTED" &&
+          t.submissionStatus !== "DRAFT" &&
+          t.submissionStatus !== "CHANGES_REQUESTED"
+      );
+      if (blockingTeam) {
+        return {
+          ok: false as const,
+          status: 409,
+          error: "You have already submitted a team for this sport in this tournament.",
+        };
+      }
+      const editableTeam = existingOwn.find(
+        (t) => t.submissionStatus === "DRAFT" || t.submissionStatus === "CHANGES_REQUESTED"
+      );
+      if (editableTeam) {
+        editableTeamId = editableTeam.id;
+        existingTeamStatus = editableTeam.submissionStatus;
+      }
+    }
+
+    const effectiveTeamTrack =
+      tournament.splitMode === "SEPARATE_BOYS_GIRLS"
+        ? editableTeamId && (existingTeamTrack === "BOYS" || existingTeamTrack === "GIRLS")
+          ? existingTeamTrack
+          : parsed.data.track === "GIRLS"
+          ? "GIRLS"
+          : "BOYS"
+        : "COMBINED";
+
+    if (tournament.splitMode === "SEPARATE_BOYS_GIRLS") {
+      const mismatched = selectedProfiles.find((p) => p.gender !== effectiveTeamTrack);
+      if (mismatched) {
+        return {
+          ok: false as const,
+          status: 400,
+          error: `All roster players must match the ${effectiveTeamTrack} track in a separate-by-gender tournament.`,
+        };
+      }
+    }
+
+    if (uniquePlayerIds.length > 0) {
+      const duplicateRosterRows = await tx
+        .select({
+          playerProfileId: teamRosters.playerProfileId,
+          teamId: teams.id,
+          teamName: teams.name,
+        })
+        .from(teamRosters)
+        .innerJoin(teams, eq(teamRosters.teamId, teams.id))
+        .where(
+          and(
+            eq(teams.tournamentId, tournamentId),
+            eq(teams.sportId, parsed.data.sportId),
+            ne(teams.submissionStatus, "REJECTED"),
+            inArray(teamRosters.playerProfileId, uniquePlayerIds),
+            ...(editableTeamId ? [ne(teams.id, editableTeamId)] : [])
+          )
+        );
+      if (duplicateRosterRows.length > 0) {
+        return {
+          ok: false as const,
+          status: 409,
+          error: `One or more selected players are already registered on another team (${duplicateRosterRows[0].teamName}) for this sport.`,
+        };
+      }
+    }
+
     const preserveAdminStatus =
       isGlobalAdmin &&
       (existingTeamStatus === "APPROVED" || existingTeamStatus === "LOCKED");
@@ -1295,10 +1246,16 @@ router.post("/:id/teams", requireAuth, async (req, res) => {
         playerCount: uniquePlayerIds.length,
       }
     );
-    return team;
+    return { ok: true as const, team, wasEdited: Boolean(editableTeamId) };
   });
 
-  res.status(editableTeamId ? 200 : 201).json({ team: saved });
+  if (!txOutcome.ok) {
+    res.status(txOutcome.status).json({ error: txOutcome.error });
+    return;
+  }
+  const saved = txOutcome.team;
+
+  res.status(txOutcome.wasEdited ? 200 : 201).json({ team: saved });
 });
 
 router.patch("/teams/:teamId/review", requireAuth, async (req, res) => {
@@ -1391,6 +1348,29 @@ router.patch("/teams/:teamId/review", requireAuth, async (req, res) => {
       });
     }
 
+    if (row && parsed.data.decision === "APPROVED") {
+      await tx
+        .insert(standings)
+        .values({
+          tournamentId: row.tournamentId,
+          sportId: row.sportId,
+          teamId: row.id,
+          played: 0,
+          won: 0,
+          lost: 0,
+          drawn: 0,
+          points: 0,
+          nrr: 0,
+          goalDiff: 0,
+          goalsFor: 0,
+          goalsAgainst: 0,
+          setsWon: 0,
+          setsLost: 0,
+          rank: 1,
+        })
+        .onConflictDoNothing();
+    }
+
     if (row) {
       await recordAuditLog(tx, req.actor!.id, `TEAM_${parsed.data.decision}`, "teams", teamId, {});
     }
@@ -1402,6 +1382,7 @@ router.patch("/teams/:teamId/review", requireAuth, async (req, res) => {
     return;
   }
   if (updated.captainUserId) {
+    invalidateActorCache(updated.captainUserId);
     broadcastSse("NOTIFICATION", { teamId, decision: parsed.data.decision }, [updated.captainUserId]);
   }
   res.json({ team: updated });
@@ -1475,6 +1456,27 @@ router.post("/:id/matches", requireAuth, async (req, res) => {
       }
     }
 
+    const hasCustomTeam = !parsed.data.teamAId || !parsed.data.teamBId;
+    if (
+      tournament.splitMode === "SEPARATE_BOYS_GIRLS" &&
+      hasCustomTeam &&
+      parsed.data.track !== "BOYS" &&
+      parsed.data.track !== "GIRLS"
+    ) {
+      return {
+        ok: false as const,
+        status: 400,
+        error: "Please select BOYS or GIRLS track when scheduling custom teams.",
+      };
+    }
+
+    const customTeamTrack =
+      tournament.splitMode === "SEPARATE_BOYS_GIRLS"
+        ? parsed.data.track === "GIRLS"
+          ? "GIRLS"
+          : "BOYS"
+        : "COMBINED";
+
     const resolveOrCreateTeam = async (teamId?: number, customName?: string): Promise<number | null> => {
       if (teamId) return teamId;
       if (!customName) return null;
@@ -1488,6 +1490,7 @@ router.post("/:id/matches", requireAuth, async (req, res) => {
         .values({
           tournamentId,
           sportId: parsed.data.sportId,
+          track: customTeamTrack,
           name: customName.trim(),
           shortCode: code,
           submissionStatus: "APPROVED",
@@ -1525,9 +1528,17 @@ router.post("/:id/matches", requireAuth, async (req, res) => {
       };
     }
 
+    if (tournament.splitMode === "SEPARATE_BOYS_GIRLS" && pairTeams[0].track !== pairTeams[1].track) {
+      return {
+        ok: false as const,
+        status: 400,
+        error: "Boys and Girls teams cannot be scheduled against each other in a separate-by-gender tournament.",
+      };
+    }
+
     const effectiveMatchTrack =
       tournament.splitMode === "SEPARATE_BOYS_GIRLS"
-        ? parsed.data.track === "GIRLS"
+        ? pairTeams[0].track === "GIRLS"
           ? "GIRLS"
           : "BOYS"
         : "COMBINED";

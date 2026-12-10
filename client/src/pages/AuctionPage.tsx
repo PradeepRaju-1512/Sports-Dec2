@@ -22,6 +22,7 @@ import { useApp } from "../context/AppContext.tsx";
 import { downloadAuctionSoldPoster } from "../lib/posterGenerator.ts";
 import { apiFetch, formatIST } from "../lib/api.ts";
 import { FinalRosterView } from "../components/FinalRosterView.tsx";
+import { Modal } from "../components/Modal.tsx";
 import { ThemeMenu } from "../components/ThemeMenu.tsx";
 import {
   useAuctionSync,
@@ -125,6 +126,7 @@ export function AuctionPage() {
   const [epStatus, setEpStatus] = useState<HydratedAuctionPlayer["status"]>("ELIGIBLE");
   const [epRoundId, setEpRoundId] = useState<number | "">("");
   const [epPositionsText, setEpPositionsText] = useState("");
+  const [epGender, setEpGender] = useState<"BOYS" | "GIRLS">("BOYS");
 
   // Secretary Direct Player Add State (POOL tab)
   const [directUserId, setDirectUserId] = useState<number | "">("");
@@ -409,12 +411,19 @@ export function AuctionPage() {
     }
   };
 
-  const handleLifecycleTransition = async (nextStatus: "REGISTRATION_OPEN" | "FROZEN" | "LIVE") => {
+  const handleLifecycleTransition = async (
+    nextStatus: "REGISTRATION_OPEN" | "FROZEN" | "LIVE" | "COMPLETED"
+  ) => {
+    const hasExpiredDeadline =
+      nextStatus === "REGISTRATION_OPEN" &&
+      Boolean(auction.registrationDeadline) &&
+      new Date(auction.registrationDeadline!).getTime() <= Date.now();
     try {
       await apiFetch("/api/auction/config", {
         method: "PATCH",
         body: JSON.stringify({
           status: nextStatus,
+          ...(hasExpiredDeadline ? { registrationDeadline: null } : {}),
           expectedVersion: auction.version,
         }),
       });
@@ -422,11 +431,37 @@ export function AuctionPage() {
       notifyToast(
         "success",
         nextStatus === "REGISTRATION_OPEN"
-          ? "Auction registration opened."
+          ? hasExpiredDeadline
+            ? "Auction registration reopened and expired deadline cleared."
+            : "Auction registration opened."
           : nextStatus === "FROZEN"
           ? "Registration closed (FROZEN). Pool ready for review."
-          : "Auction is now LIVE for stage bidding!"
+          : nextStatus === "LIVE"
+          ? "Auction is now LIVE for stage bidding!"
+          : "Auction marked as COMPLETED."
       );
+    } catch (err) {
+      notifyToast("error", (err as Error).message);
+    }
+  };
+
+  const handleExtendDeadline24h = async () => {
+    const baseMs =
+      auction.registrationDeadline &&
+      new Date(auction.registrationDeadline).getTime() > Date.now()
+        ? new Date(auction.registrationDeadline).getTime()
+        : Date.now();
+    const nextIso = new Date(baseMs + 24 * 60 * 60 * 1000).toISOString();
+    try {
+      await apiFetch("/api/auction/config", {
+        method: "PATCH",
+        body: JSON.stringify({
+          registrationDeadline: nextIso,
+          expectedVersion: auction.version,
+        }),
+      });
+      await refresh();
+      notifyToast("success", "Registration deadline extended by 24 hours.");
     } catch (err) {
       notifyToast("error", (err as Error).message);
     }
@@ -533,6 +568,7 @@ export function AuctionPage() {
           basePrice: Number(epBase),
           tier: epTier,
           status: epStatus,
+          gender: epGender,
           roundId: epRoundId === "" ? null : Number(epRoundId),
           positionsJson: epPositionsText
             .split(",")
@@ -707,6 +743,15 @@ export function AuctionPage() {
             {auction.registrationDeadline && (
               <span>Deadline: {formatIST(auction.registrationDeadline)}</span>
             )}
+            {snapshot.permissions.canManageConfig && (
+              <button
+                type="button"
+                onClick={handleExtendDeadline24h}
+                className="px-2 py-0.5 rounded bg-[#141418] border border-[#D97706]/50 hover:border-[#D97706] text-[#F59E0B] font-semibold text-[11px]"
+              >
+                Extend Deadline +24h
+              </button>
+            )}
             <span className="inline-flex items-center gap-1.5 text-[#D6CFC2]">
               <UserCheck className="w-3.5 h-3.5 text-[#D97706]" />
               Stage Operators:{" "}
@@ -745,12 +790,14 @@ export function AuctionPage() {
           >
             <Radio className="w-3.5 h-3.5" /> Open Live Stage
           </Link>
-          <Link
-            to="/live-auction/projector"
-            className="px-3.5 py-2 rounded bg-[#141418] border border-[#D97706]/60 text-xs font-bold uppercase tracking-wider text-[#F59E0B]"
-          >
-            16:9 Projection
-          </Link>
+          {(snapshot.permissions.canOperateStage || snapshot.permissions.canManageConfig) && (
+            <Link
+              to="/live-auction/projector"
+              className="px-3.5 py-2 rounded bg-[#141418] border border-[#D97706]/60 text-xs font-bold uppercase tracking-wider text-[#F59E0B]"
+            >
+              16:9 Projection
+            </Link>
+          )}
         </div>
       </div>
 
@@ -824,27 +871,31 @@ export function AuctionPage() {
                 <Settings className="w-5 h-5" /> Auction Control Center
               </h2>
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
-                {[
-                  { key: "REGISTRATION_OPEN", label: "1. Registration Open" },
-                  { key: "FROZEN", label: "2. Registration Closed" },
-                  { key: "LIVE", label: "3. Live Auction" },
-                  { key: "COMPLETED", label: "4. Completed" },
-                ].map((step, idx, arr) => {
+                {(
+                  [
+                    { key: "REGISTRATION_OPEN", label: "1. Registration Open" },
+                    { key: "FROZEN", label: "2. Registration Closed" },
+                    { key: "LIVE", label: "3. Live Auction" },
+                    { key: "COMPLETED", label: "4. Completed" },
+                  ] as const
+                ).map((step, idx, arr) => {
                   const isActive =
                     auction.status === step.key ||
-                    (step.key === "COMPLETED" && auction.status === "PUBLISHED") ||
-                    (step.key === "REGISTRATION_OPEN" && auction.status === "DRAFT");
+                    (step.key === "COMPLETED" && auction.status === "PUBLISHED");
                   return (
                     <React.Fragment key={step.key}>
-                      <span
-                        className={`px-2 py-0.5 rounded border ${
+                      <button
+                        type="button"
+                        disabled={isActive}
+                        onClick={() => handleLifecycleTransition(step.key)}
+                        className={`px-2 py-0.5 rounded border transition ${
                           isActive
-                            ? "bg-[#D97706]/20 border-[#D97706] text-[#F59E0B] font-bold"
-                            : "bg-[#08080A] border-white/10 text-[#8B8680]"
+                            ? "bg-[#D97706]/20 border-[#D97706] text-[#F59E0B] font-bold cursor-default"
+                            : "bg-[#08080A] border-white/10 text-[#8B8680] hover:border-[#D97706]/60 hover:text-[#F5F2EB]"
                         }`}
                       >
                         {step.label}
-                      </span>
+                      </button>
                       {idx < arr.length - 1 && <span className="text-[#8B8680]">→</span>}
                     </React.Fragment>
                   );
@@ -853,46 +904,37 @@ export function AuctionPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              {auction.status === "DRAFT" && (
+              {auction.status !== "REGISTRATION_OPEN" && (
                 <button
                   type="button"
                   onClick={() => handleLifecycleTransition("REGISTRATION_OPEN")}
-                  className="px-3.5 py-2 rounded bg-[#10B981] hover:bg-[#059669] text-[#08080A] font-bold uppercase"
+                  className="px-3.5 py-2 min-h-[40px] rounded bg-[#10B981] hover:bg-[#059669] text-[#08080A] font-bold uppercase"
                 >
-                  Open Registration
+                  {auction.status === "DRAFT" ? "Open Registration" : "Reopen Registration"}
                 </button>
               )}
               {auction.status === "REGISTRATION_OPEN" && (
                 <button
                   type="button"
                   onClick={() => handleLifecycleTransition("FROZEN")}
-                  className="px-3.5 py-2 rounded bg-[#D97706] hover:bg-[#F59E0B] text-[#08080A] font-bold uppercase"
+                  className="px-3.5 py-2 min-h-[40px] rounded bg-[#D97706] hover:bg-[#F59E0B] text-[#08080A] font-bold uppercase"
                 >
                   Close Registration
                 </button>
               )}
               {auction.status === "FROZEN" && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => handleLifecycleTransition("REGISTRATION_OPEN")}
-                    className="px-3.5 py-2 rounded bg-[#141418] border border-[#10B981]/60 hover:bg-[#10B981]/15 text-[#10B981] font-bold uppercase"
-                  >
-                    Reopen Registration
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleLifecycleTransition("LIVE")}
-                    className="px-3.5 py-2 rounded bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold uppercase"
-                  >
-                    Start Live Auction
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={() => handleLifecycleTransition("LIVE")}
+                  className="px-3.5 py-2 min-h-[40px] rounded bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold uppercase"
+                >
+                  Start Live Auction
+                </button>
               )}
               {auction.status === "LIVE" && (
                 <Link
                   to="/live-auction"
-                  className="px-3.5 py-2 rounded bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold uppercase"
+                  className="px-3.5 py-2 min-h-[40px] inline-flex items-center rounded bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold uppercase"
                 >
                   Open Live Stage
                 </Link>
@@ -1601,13 +1643,15 @@ export function AuctionPage() {
             <p className="text-xs text-[#8B8680]">
               Sign in with your <span className="text-[#D97706]">@iiitt.ac.in</span> student account to register for {activeSport?.name}.
             </p>
-          ) : snapshot.permissions.isActiveCaptain || snapshot.permissions.isCaptain || Boolean(activeSportCaptainFranchise) ? (
+          ) : activeSport &&
+            ((snapshot.permissions.captainSportIds ?? []).includes(activeSport.id) ||
+              Boolean(activeSportCaptainFranchise)) ? (
             <div className="p-4 rounded bg-[#D97706]/10 border border-[#D97706]/50 space-y-1.5 text-xs">
               <div className="font-bold text-[#F59E0B] uppercase">
                 Captain Restriction — Cannot Register as Player
               </div>
               <p className="text-[#D6CFC2]">
-                Active franchise/team captains cannot register as biddable players in the Prothymos auction. Use the Captain War Room and Final Roster views to manage your franchise.
+                Active franchise/team captains cannot register as biddable players in this sport. Use the Captain War Room and Final Roster views to manage your franchise.
               </p>
             </div>
           ) : !snapshot.permissions.canRegister ? (
@@ -1767,6 +1811,15 @@ export function AuctionPage() {
             </div>
             {!user ? (
               <p className="text-xs text-[#8B8680]">Sign in to propose a franchise team for approval.</p>
+            ) : !snapshot.permissions.canManageConfig &&
+              (auction.status !== "REGISTRATION_OPEN" ||
+                (Boolean(auction.registrationDeadline) &&
+                  Date.now() > new Date(auction.registrationDeadline!).getTime())) ? (
+              <p className="text-xs text-[#8B8680]">
+                {auction.status !== "REGISTRATION_OPEN"
+                  ? `Team registration is currently closed (status: ${auction.status}).`
+                  : "Team registration deadline has passed."}
+              </p>
             ) : (
               <form onSubmit={handleSubmitTeamRegistration} className="space-y-2.5 text-xs">
                 <div>
@@ -2135,6 +2188,7 @@ export function AuctionPage() {
                             setEpStatus(p.status);
                             setEpRoundId(p.roundId ?? "");
                             setEpPositionsText(p.positionsJson.join(", "));
+                            setEpGender(p.gender ?? (p.track === "GIRLS" ? "GIRLS" : "BOYS"));
                           }}
                           className="px-2 py-1 rounded bg-white/10 hover:bg-[#B91C1C]/40 text-[10px] font-semibold"
                         >
@@ -2153,85 +2207,101 @@ export function AuctionPage() {
       )}
 
       {/* Edit Registered Player Modal (Sports Secretary) */}
-      {editingPlayer && (
-        <div className="fixed inset-0 z-[85] bg-black/80 flex items-center justify-center p-4">
-          <div className="rdr-panel rdr-border-crimson rounded-lg max-w-md w-full p-5 space-y-4">
-            <h3 className="font-editorial text-2xl text-[#F5F2EB]">
-              Edit {editingPlayer.displayName}
-            </h3>
-            <form onSubmit={handleSavePlayerEdit} className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[#D6CFC2] block mb-1">Class</label>
-                  <select
-                    value={epClass}
-                    onChange={(e) => setEpClass(e.target.value as typeof epClass)}
-                    className="w-full bg-[#08080A] border border-white/15 rounded px-2.5 py-2"
-                  >
-                    <option value="CLUB">CLUB</option>
-                    <option value="NON_CLUB">NON_CLUB</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-[#D6CFC2] block mb-1">Base Price (₹)</label>
-                  <input
-                    type="number"
-                    value={epBase}
-                    onChange={(e) => setEpBase(Number(e.target.value))}
-                    className="w-full bg-[#08080A] border border-white/15 rounded px-2.5 py-2 font-mono"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="text-[#D6CFC2] block mb-1">Tier</label>
-                  <select value={epTier} onChange={(e) => setEpTier(e.target.value as typeof epTier)} className="w-full bg-[#08080A] border border-white/15 rounded px-2 py-2">
-                    <option value="MARQUEE">MARQUEE</option>
-                    <option value="TIER_1">TIER_1</option>
-                    <option value="STANDARD">STANDARD</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-[#D6CFC2] block mb-1">Status</label>
-                  <select value={epStatus} onChange={(e) => setEpStatus(e.target.value as typeof epStatus)} className="w-full bg-[#08080A] border border-white/15 rounded px-2 py-2">
-                    <option value="REGISTERED">REGISTERED</option>
-                    <option value="ELIGIBLE">ELIGIBLE</option>
-                    <option value="UNSOLD">UNSOLD</option>
-                    <option value="INELIGIBLE">INELIGIBLE</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-[#D6CFC2] block mb-1">Round</label>
-                  <select value={epRoundId} onChange={(e) => setEpRoundId(e.target.value ? Number(e.target.value) : "")} className="w-full bg-[#08080A] border border-white/15 rounded px-2 py-2">
-                    <option value="">Default</option>
-                    {snapshot.rounds.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        #{r.roundOrder}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="text-[#D6CFC2] block mb-1">Positions (comma-separated)</label>
-                <input
-                  value={epPositionsText}
-                  onChange={(e) => setEpPositionsText(e.target.value)}
-                  className="w-full bg-[#08080A] border border-white/15 rounded px-2.5 py-2"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setEditingPlayer(null)} className="px-3 py-1.5 rounded bg-white/10">
-                  Cancel
-                </button>
-                <button type="submit" className="px-4 py-1.5 rounded bg-[#B91C1C] font-bold uppercase">
-                  Save Changes
-                </button>
-              </div>
-            </form>
+      <Modal
+        open={Boolean(editingPlayer)}
+        onClose={() => setEditingPlayer(null)}
+        title={editingPlayer ? `Edit ${editingPlayer.displayName}` : "Edit Player"}
+        variant="crimson"
+      >
+        <form onSubmit={handleSavePlayerEdit} className="space-y-3 text-xs">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-[#D6CFC2] block mb-1">Class</label>
+              <select
+                value={epClass}
+                onChange={(e) => setEpClass(e.target.value as typeof epClass)}
+                className="w-full bg-[#08080A] border border-white/15 rounded px-2.5 py-2"
+              >
+                <option value="CLUB">CLUB</option>
+                <option value="NON_CLUB">NON_CLUB</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[#D6CFC2] block mb-1">Base Price (₹)</label>
+              <input
+                type="number"
+                value={epBase}
+                onChange={(e) => setEpBase(Number(e.target.value))}
+                className="w-full bg-[#08080A] border border-white/15 rounded px-2.5 py-2 font-mono"
+              />
+            </div>
           </div>
-        </div>
-      )}
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <label className="text-[#D6CFC2] block mb-1">Tier</label>
+              <select value={epTier} onChange={(e) => setEpTier(e.target.value as typeof epTier)} className="w-full bg-[#08080A] border border-white/15 rounded px-2 py-2">
+                <option value="MARQUEE">MARQUEE</option>
+                <option value="TIER_1">TIER_1</option>
+                <option value="STANDARD">STANDARD</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[#D6CFC2] block mb-1">Status</label>
+              <select value={epStatus} onChange={(e) => setEpStatus(e.target.value as typeof epStatus)} className="w-full bg-[#08080A] border border-white/15 rounded px-2 py-2">
+                <option value="REGISTERED">REGISTERED</option>
+                <option value="ELIGIBLE">ELIGIBLE</option>
+                <option value="UNSOLD">UNSOLD</option>
+                <option value="INELIGIBLE">INELIGIBLE</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[#D6CFC2] block mb-1">Round</label>
+              <select value={epRoundId} onChange={(e) => setEpRoundId(e.target.value ? Number(e.target.value) : "")} className="w-full bg-[#08080A] border border-white/15 rounded px-2 py-2">
+                <option value="">Default</option>
+                {snapshot.rounds.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    #{r.roundOrder}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="text-[#D6CFC2] block mb-1">Gender / Track</label>
+            <select
+              value={epGender}
+              onChange={(e) => setEpGender(e.target.value as "BOYS" | "GIRLS")}
+              className="w-full bg-[#08080A] border border-white/15 rounded px-2.5 py-2"
+            >
+              <option value="BOYS">Boys</option>
+              <option value="GIRLS">Girls</option>
+            </select>
+          </div>
+          <div>
+            <label className="text-[#D6CFC2] block mb-1">Positions (comma-separated)</label>
+            <input
+              value={epPositionsText}
+              onChange={(e) => setEpPositionsText(e.target.value)}
+              className="w-full bg-[#08080A] border border-white/15 rounded px-2.5 py-2"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setEditingPlayer(null)}
+              className="px-3 py-1.5 min-h-[40px] rounded bg-[#141418] border border-white/15 text-[#D6CFC2]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-1.5 min-h-[40px] rounded bg-[#B91C1C] font-bold uppercase text-[#F5F2EB]"
+            >
+              Save Changes
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

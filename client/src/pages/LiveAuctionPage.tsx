@@ -23,6 +23,7 @@ import { useApp } from "../context/AppContext.tsx";
 import { downloadAuctionSoldPoster } from "../lib/posterGenerator.ts";
 import { apiFetch } from "../lib/api.ts";
 import { FinalRosterView } from "../components/FinalRosterView.tsx";
+import { Modal } from "../components/Modal.tsx";
 import { ThemeMenu } from "../components/ThemeMenu.tsx";
 import { useAuctionSync } from "../hooks/useAuctionSync.ts";
 
@@ -42,6 +43,7 @@ export function LiveAuctionPage({ projectorMode = false }: { projectorMode?: boo
   const [sessionConfirmed, setSessionConfirmed] = useState(false);
   const [sessionSportId, setSessionSportId] = useState<number | "">("");
   const [sessionTrack, setSessionTrack] = useState<"BOYS" | "GIRLS">("BOYS");
+  const sessionTrackDirtyRef = useRef(false);
 
   const [armedOutcome, setArmedOutcome] = useState<"SOLD" | "UNSOLD" | null>(null);
   const armedOutcomeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -93,7 +95,7 @@ export function LiveAuctionPage({ projectorMode = false }: { projectorMode?: boo
     if (sessionSportId === "") {
       setSessionSportId(snapshot.auction.activeSportId ?? snapshot.sports[0]?.id ?? "");
     }
-    if (snapshot.auction.splitMode === "SEPARATE_BOYS_GIRLS") {
+    if (snapshot.auction.splitMode === "SEPARATE_BOYS_GIRLS" && !sessionTrackDirtyRef.current) {
       setSessionTrack(snapshot.auction.activeTrack === "GIRLS" ? "GIRLS" : "BOYS");
     }
   }, [snapshot?.auction, snapshot?.sports, sessionSportId]);
@@ -499,17 +501,19 @@ export function LiveAuctionPage({ projectorMode = false }: { projectorMode?: boo
               {showFinalRoster ? "Live Stage View" : isPostAuction ? "Final Roster (Ready)" : "Final Roster"}
             </button>
           )}
-          <Link
-            to={projectorMode ? "/live-auction" : "/live-auction/projector"}
-            className={
-              projectorMode
-                ? "px-2.5 py-1 rounded bg-[#141418]/70 hover:bg-[#141418] border border-white/15 text-[#D6CFC2] opacity-60 hover:opacity-100 text-[11px] font-semibold uppercase flex items-center gap-1 transition"
-                : "px-3 py-1.5 rounded bg-[#141418] border border-[#D97706]/60 text-[#F59E0B] font-bold uppercase flex items-center gap-1.5"
-            }
-          >
-            {projectorMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-            {projectorMode ? "Exit" : "16:9 Projection View"}
-          </Link>
+          {(projectorMode || canOperate || snapshot?.permissions?.canManageConfig) && (
+            <Link
+              to={projectorMode ? "/live-auction" : "/live-auction/projector"}
+              className={
+                projectorMode
+                  ? "px-2.5 py-1 rounded bg-[#141418]/70 hover:bg-[#141418] border border-white/15 text-[#D6CFC2] opacity-60 hover:opacity-100 text-[11px] font-semibold uppercase flex items-center gap-1 transition"
+                  : "px-3 py-1.5 rounded bg-[#141418] border border-[#D97706]/60 text-[#F59E0B] font-bold uppercase flex items-center gap-1.5"
+              }
+            >
+              {projectorMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              {projectorMode ? "Exit" : "16:9 Projection View"}
+            </Link>
+          )}
           {projectorMode && canOperate && !showFinalRoster && (
             <button
               type="button"
@@ -602,7 +606,7 @@ export function LiveAuctionPage({ projectorMode = false }: { projectorMode?: boo
         {/* Top-Left (Cols 1-3): Player Portrait, Class & Base Price */}
         <section className="lg:col-span-3 rdr-panel rdr-border-crimson rounded-lg p-5 flex flex-col items-center justify-between gap-4 text-center">
           {activePlayer ? (
-            <div key={activePlayer.id} className="w-full space-y-3 animate-auction-slide">
+            <div key={activePlayer.id} className="w-full space-y-3 animate-card-spotlight">
               <div className="mx-auto w-44 h-44 rounded-lg overflow-hidden border-2 border-[#D97706]/70 bg-[#08080A] flex items-center justify-center shadow-2xl">
                 {activePlayer.photoUrl ? (
                   <img
@@ -648,7 +652,7 @@ export function LiveAuctionPage({ projectorMode = false }: { projectorMode?: boo
           } rdr-panel rounded-lg p-6 relative overflow-hidden flex flex-col justify-between gap-4`}
         >
           {activePlayer ? (
-            <div key={`info-${activePlayer.id}`} className="space-y-4 animate-auction-slide">
+            <div key={`info-${activePlayer.id}`} className="space-y-4 animate-card-spotlight">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-mono px-2.5 py-1 rounded bg-[#08080A] border border-white/15 text-[#D97706] font-bold">
                   {activePlayer.rollNumber ?? "IIITT"}
@@ -719,7 +723,7 @@ export function LiveAuctionPage({ projectorMode = false }: { projectorMode?: boo
                 </div>
               ) : showUnsoldOverlay ? (
                 <div className="p-4 rounded-lg bg-[#DC2626]/10 border-2 border-[#DC2626]/60 flex flex-wrap items-center justify-between gap-4">
-                  <div className="px-4 py-1.5 border-2 border-[#DC2626] bg-[#DC2626]/20 rounded font-editorial text-3xl sm:text-4xl text-[#DC2626] tracking-widest animate-gavel-stamp">
+                  <div className="px-4 py-1.5 border-2 border-[#DC2626] bg-[#DC2626]/20 rounded font-editorial text-3xl sm:text-4xl text-[#DC2626] tracking-widest animate-unsold-stamp">
                     UNSOLD
                   </div>
                   <div className="text-xs text-[#D6CFC2]">
@@ -728,7 +732,10 @@ export function LiveAuctionPage({ projectorMode = false }: { projectorMode?: boo
                 </div>
               ) : (
                 <div
-                  className="p-5 rounded-lg bg-[#08080A] border border-white/15 flex flex-wrap items-center justify-between gap-4"
+                  key={`bid-box-${leadingBid?.id ?? "base"}`}
+                  className={`p-5 rounded-lg bg-[#08080A] border border-white/15 flex flex-wrap items-center justify-between gap-4 ${
+                    leadingBid ? "animate-bid-flash" : ""
+                  }`}
                   aria-live="polite"
                   aria-atomic="true"
                 >
@@ -737,7 +744,7 @@ export function LiveAuctionPage({ projectorMode = false }: { projectorMode?: boo
                       {leadingBid ? "Current Highest Bid" : "Opening Base Bid"}
                     </div>
                     <div
-                      key={`bid-${activeBids.length}-${currentBidAmount}`}
+                      key={`bid-${leadingBid?.id ?? "base"}-${currentBidAmount}`}
                       className="font-mono tabular-nums text-5xl sm:text-6xl font-bold text-[#F59E0B] animate-bid-pop"
                     >
                       ₹{currentBidAmount.toLocaleString()}
@@ -750,7 +757,8 @@ export function LiveAuctionPage({ projectorMode = false }: { projectorMode?: boo
                     </div>
                     {leadingFranchise ? (
                       <div
-                        className="px-4 py-2 rounded font-editorial text-2xl text-[#F5F2EB] border leading-gold-glow"
+                        key={`lead-${leadingBid?.id ?? "base"}-${leadingFranchise.id}`}
+                        className="px-4 py-2 rounded font-editorial text-2xl text-[#F5F2EB] border leading-gold-glow animate-bid-pop"
                         style={{
                           borderColor: leadingFranchise.accentColor,
                           backgroundColor: `${leadingFranchise.accentColor}22`,
@@ -1033,7 +1041,7 @@ export function LiveAuctionPage({ projectorMode = false }: { projectorMode?: boo
                       franchiseId: availableRtm.previousFranchiseId!,
                     })
                   }
-                  className="flex-1 py-1.5 rounded bg-[#D97706] text-[#08080A] font-bold uppercase"
+                  className="flex-1 py-1.5 rounded bg-[#D97706] text-[#08080A] font-bold uppercase animate-rtm-pulse"
                 >
                   Exercise RTM [R] (
                   {activeFranchises.find((f) => f.id === availableRtm.previousFranchiseId)?.shortCode})
@@ -1159,84 +1167,86 @@ export function LiveAuctionPage({ projectorMode = false }: { projectorMode?: boo
       )}
 
       {/* Pre-Stage Operator Session Launcher Modal */}
-      {canOperate && !projectorMode && !showFinalRoster && !sessionConfirmed && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              await sendCommand("/api/auction/context", {
-                sportId: sessionSportId === "" ? activeSportId ?? undefined : Number(sessionSportId),
-                ...(isSeparateGender ? { track: sessionTrack } : { track: "COMBINED" }),
-              });
-              setSessionConfirmed(true);
-            }}
-            className="w-full max-w-md rdr-panel rdr-border-crimson rounded-lg p-6 space-y-4"
-          >
-            <div className="border-b border-white/10 pb-3">
-              <div className="text-[10px] uppercase tracking-[0.2em] text-[#D97706] font-bold">
-                Operator Pre-Stage Setup
-              </div>
-              <h2 className="font-editorial text-2xl text-[#F5F2EB] mt-0.5">
-                Launch Live Auction Session
-              </h2>
-            </div>
+      <Modal
+        open={Boolean(canOperate && !projectorMode && !showFinalRoster && !sessionConfirmed)}
+        onClose={() => setSessionConfirmed(true)}
+        title="Launch Live Auction Session"
+        variant="crimson"
+        zIndexClass="z-50"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            await sendCommand("/api/auction/context", {
+              sportId: sessionSportId === "" ? activeSportId ?? undefined : Number(sessionSportId),
+              ...(isSeparateGender ? { track: sessionTrack } : { track: "COMBINED" }),
+            });
+            setSessionConfirmed(true);
+          }}
+          className="space-y-4"
+        >
+          <div className="text-[10px] uppercase tracking-[0.2em] text-[#D97706] font-bold">
+            Operator Pre-Stage Setup
+          </div>
 
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="text-[#D6CFC2] font-semibold block mb-1.5">
-                  1. Select Sport
-                </label>
-                <select
-                  required
-                  value={sessionSportId}
-                  onChange={(e) => setSessionSportId(e.target.value ? Number(e.target.value) : "")}
-                  className="w-full bg-[#08080A] border border-white/15 rounded px-3 py-2 text-sm"
-                >
-                  {snapshot.sports.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {isSeparateGender && (
-                <div>
-                  <label className="text-[#D97706] font-semibold block mb-1.5">
-                    2. Select Gender Track
-                  </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    {(["BOYS", "GIRLS"] as const).map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => setSessionTrack(t)}
-                        className={`py-2 rounded font-bold uppercase border ${
-                          sessionTrack === t
-                            ? "bg-[#D97706] text-[#08080A] border-[#D97706]"
-                            : "bg-[#08080A] border-white/15 text-[#D6CFC2]"
-                        }`}
-                      >
-                        {t === "BOYS" ? "Boys" : "Girls"}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2 border-t border-white/10">
-              <button
-                type="submit"
-                disabled={busy || sessionSportId === ""}
-                className="w-full py-2.5 rounded bg-[#B91C1C] hover:bg-[#DC2626] disabled:opacity-50 text-xs font-bold uppercase tracking-wider text-white"
+          <div className="space-y-3 text-xs">
+            <div>
+              <label className="text-[#D6CFC2] font-semibold block mb-1.5">
+                1. Select Sport
+              </label>
+              <select
+                required
+                value={sessionSportId}
+                onChange={(e) => setSessionSportId(e.target.value ? Number(e.target.value) : "")}
+                className="w-full bg-[#08080A] border border-white/15 rounded px-3 py-2 text-sm"
               >
-                {busy ? "Opening Stage..." : "Launch Live Stage"}
-              </button>
+                {snapshot.sports.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
             </div>
-          </form>
-        </div>
-      )}
+
+            {isSeparateGender && (
+              <div>
+                <label className="text-[#D97706] font-semibold block mb-1.5">
+                  2. Select Gender Track
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["BOYS", "GIRLS"] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => {
+                        sessionTrackDirtyRef.current = true;
+                        setSessionTrack(t);
+                      }}
+                      className={`py-2 min-h-[40px] rounded font-bold uppercase border ${
+                        sessionTrack === t
+                          ? "bg-[#D97706] text-[#08080A] border-[#D97706]"
+                          : "bg-[#08080A] border-white/15 text-[#D6CFC2]"
+                      }`}
+                    >
+                      {t === "BOYS" ? "Boys" : "Girls"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-white/10">
+            <button
+              type="submit"
+              disabled={busy || sessionSportId === ""}
+              className="w-full py-2.5 min-h-[40px] rounded bg-[#B91C1C] hover:bg-[#DC2626] disabled:opacity-50 text-xs font-bold uppercase tracking-wider text-white"
+            >
+              {busy ? "Opening Stage..." : "Launch Live Stage"}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

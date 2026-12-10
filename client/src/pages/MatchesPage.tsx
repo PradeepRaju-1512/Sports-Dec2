@@ -4,6 +4,7 @@ import { Clock, Plus, Radio, ShieldCheck } from "lucide-react";
 import { useApp } from "../context/AppContext.tsx";
 import { apiFetch, formatIST } from "../lib/api.ts";
 import { Modal } from "../components/Modal.tsx";
+import { StudentSearchPicker } from "../components/StudentSearchPicker.tsx";
 import {
   MatchCenterView,
   type HydratedMatchCenterData,
@@ -48,10 +49,9 @@ function ScheduleExhibitionModal({
   open: boolean;
   onClose: () => void;
   allowedSports: ClubSportOption[];
-  onCreated: () => Promise<void>;
+  onCreated: (startLiveImmediately: boolean) => Promise<void>;
 }) {
   const { notifyToast } = useApp();
-  const [studentOptions, setStudentOptions] = useState<StudentDirectoryOption[]>([]);
   const [sportId, setSportId] = useState<number>(() => allowedSports[0]?.sportId ?? 0);
   const [roundLabel, setRoundLabel] = useState("3rd Years vs 2nd Years Friendly");
   const [track, setTrack] = useState<"COMBINED" | "BOYS" | "GIRLS">("COMBINED");
@@ -62,6 +62,7 @@ function ScheduleExhibitionModal({
     const d = new Date(Date.now() + 60 * 60 * 1000);
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   });
+  const [startLiveImmediately, setStartLiveImmediately] = useState(true);
   const [scorerUserId, setScorerUserId] = useState<number | "">("");
   const [lineupA, setLineupA] = useState<number[]>([]);
   const [lineupB, setLineupB] = useState<number[]>([]);
@@ -73,13 +74,6 @@ function ScheduleExhibitionModal({
       setSportId(allowedSports[0].sportId);
     }
   }, [open, allowedSports, sportId]);
-
-  useEffect(() => {
-    if (!open) return;
-    apiFetch<{ students: StudentDirectoryOption[] }>("/api/roles/directory")
-      .then((dirRes) => setStudentOptions(dirRes.students ?? []))
-      .catch(() => {});
-  }, [open]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -95,7 +89,10 @@ function ScheduleExhibitionModal({
           customTeamAName: customTeamAName.trim(),
           customTeamBName: customTeamBName.trim(),
           venue: venue.trim(),
-          scheduledAt: new Date(scheduledAt).toISOString(),
+          scheduledAt: startLiveImmediately
+            ? new Date().toISOString()
+            : new Date(scheduledAt).toISOString(),
+          startLiveImmediately,
           ...(scorerUserId ? { scorerUserId: Number(scorerUserId) } : {}),
           ...(lineupA.length > 0 ? { lineupAJson: lineupA } : {}),
           ...(lineupB.length > 0 ? { lineupBJson: lineupB } : {}),
@@ -106,9 +103,12 @@ function ScheduleExhibitionModal({
       setLineupA([]);
       setLineupB([]);
       setScorerUserId("");
-      await onCreated();
+      await onCreated(startLiveImmediately);
       onClose();
-      notifyToast("success", "Exhibition match scheduled!");
+      notifyToast(
+        "success",
+        startLiveImmediately ? "Exhibition match is now LIVE!" : "Exhibition match scheduled!"
+      );
     } catch (err) {
       notifyToast("error", (err as Error).message);
     } finally {
@@ -210,66 +210,55 @@ function ScheduleExhibitionModal({
           </div>
         </div>
 
+        <label className="flex items-center gap-2.5 p-2.5 rounded border border-[#B91C1C]/35 bg-[#B91C1C]/10 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={startLiveImmediately}
+            onChange={(e) => setStartLiveImmediately(e.target.checked)}
+            className="w-4 h-4 accent-[#B91C1C]"
+          />
+          <span className="text-xs font-medium text-[#F5F2EB]">
+            Start Match Live Immediately (appear in LIVE tab right away)
+          </span>
+        </label>
+
         <div>
           <label className="text-[11px] text-[#8B8680] block mb-1">Assign Match Scorer (Optional)</label>
-          <select
+          <StudentSearchPicker
+            mode="single"
+            valueKey="userId"
             value={scorerUserId}
-            onChange={(e) => setScorerUserId(e.target.value ? Number(e.target.value) : "")}
-            className="w-full bg-[#08080A] border border-white/15 rounded px-2.5 py-1.5"
-          >
-            <option value="">Default (Sports Secretary / Assigned later)</option>
-            {studentOptions.map((st) => (
-              <option key={st.userId} value={st.userId}>
-                {st.name} ({st.rollNumber ?? st.batch})
-              </option>
-            ))}
-          </select>
+            onChange={(nextId) => setScorerUserId(nextId)}
+            placeholder="Search scorer by roll number (e.g. 251144) or name..."
+          />
         </div>
 
-        {studentOptions.length > 0 && (
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="text-[11px] text-[#8B8680] block mb-1">
-                Team A Playing XI (Optional, Ctrl/Cmd+Click)
-              </label>
-              <select
-                multiple
-                size={4}
-                value={lineupA.map(String)}
-                onChange={(e) =>
-                  setLineupA(Array.from(e.target.selectedOptions, (o) => Number(o.value)))
-                }
-                className="w-full bg-[#08080A] border border-white/15 rounded px-2 py-1"
-              >
-                {studentOptions.map((st) => (
-                  <option key={st.playerProfileId} value={st.playerProfileId}>
-                    {st.name} ({st.batch})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="text-[11px] text-[#8B8680] block mb-1">
-                Team B Playing XI (Optional, Ctrl/Cmd+Click)
-              </label>
-              <select
-                multiple
-                size={4}
-                value={lineupB.map(String)}
-                onChange={(e) =>
-                  setLineupB(Array.from(e.target.selectedOptions, (o) => Number(o.value)))
-                }
-                className="w-full bg-[#08080A] border border-white/15 rounded px-2 py-1"
-              >
-                {studentOptions.map((st) => (
-                  <option key={st.playerProfileId} value={st.playerProfileId}>
-                    {st.name} ({st.batch})
-                  </option>
-                ))}
-              </select>
-            </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label className="text-[11px] text-[#8B8680] block mb-1">
+              Team A Playing XI (Optional)
+            </label>
+            <StudentSearchPicker
+              mode="multi"
+              valueKey="playerProfileId"
+              value={lineupA}
+              onChange={(nextIds) => setLineupA(nextIds)}
+              placeholder="Search Team A players by roll or name..."
+            />
           </div>
-        )}
+          <div>
+            <label className="text-[11px] text-[#8B8680] block mb-1">
+              Team B Playing XI (Optional)
+            </label>
+            <StudentSearchPicker
+              mode="multi"
+              valueKey="playerProfileId"
+              value={lineupB}
+              onChange={(nextIds) => setLineupB(nextIds)}
+              placeholder="Search Team B players by roll or name..."
+            />
+          </div>
+        </div>
 
         <div className="flex justify-end gap-2 pt-2">
           <button
@@ -531,9 +520,9 @@ export function MatchesListPage() {
         open={showExhModal}
         onClose={() => setShowExhModal(false)}
         allowedSports={allowedExhibitionSports}
-        onCreated={async () => {
+        onCreated={async (startedLive) => {
           await loadMatches();
-          setSearchParams({ tab: "upcoming" });
+          setSearchParams({ tab: startedLive ? "live" : "upcoming" });
         }}
       />
     </div>
@@ -553,13 +542,19 @@ export function MatchDetailPage() {
     try {
       const res = await apiFetch<HydratedMatchCenterData>(`/api/matches/${id}`);
       setData(res);
-      if (res.match.winnerTeamId) setWinnerId(res.match.winnerTeamId);
-      if (res.match.resultNote) setResultNote(res.match.resultNote);
-      if (res.mvpPlayerProfileId) setMotmId(res.mvpPlayerProfileId);
+      setWinnerId(res.match.winnerTeamId ?? "");
+      setResultNote(res.match.resultNote ?? "");
+      setMotmId(res.mvpPlayerProfileId ?? "");
     } catch (err) {
       notifyToast("error", (err as Error).message);
     }
   }, [id, notifyToast]);
+
+  useEffect(() => {
+    setWinnerId("");
+    setResultNote("");
+    setMotmId("");
+  }, [id]);
 
   useEffect(() => {
     load();

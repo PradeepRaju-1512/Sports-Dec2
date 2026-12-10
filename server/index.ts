@@ -16,6 +16,7 @@ import {
   buildCorsOptions,
   buildImgSrcDirectives,
   createRateLimiter,
+  parseEnvInt,
   parseTrustProxySetting,
   validateProductionDemoConfig,
   validateProductionDeployConfig,
@@ -38,7 +39,7 @@ validateProductionDemoConfig();
 validateProductionDeployConfig();
 validateStorageConfig();
 
-const PORT = Number(process.env.PORT ?? 3000);
+const PORT = parseEnvInt(process.env.PORT, 3000);
 const isProd = process.env.NODE_ENV === "production";
 
 async function startServer() {
@@ -102,14 +103,14 @@ async function startServer() {
   });
   const oauthRedirectLimiter = createRateLimiter({
     windowMs: 60_000,
-    maxRequests: Number(process.env.OAUTH_RATE_LIMIT_PER_MIN ?? 600),
+    maxRequests: parseEnvInt(process.env.OAUTH_RATE_LIMIT_PER_MIN, 600),
     keyPrefix: "auth-oauth",
     skip: (req) => req.method !== "GET" || !req.path.startsWith("/google"),
   });
 
   const authMeFloodLimiter = createRateLimiter({
     windowMs: 60_000,
-    maxRequests: Math.max(1000, Number(process.env.AUTH_ME_RATE_LIMIT_PER_MIN ?? 2500)),
+    maxRequests: Math.max(1000, parseEnvInt(process.env.AUTH_ME_RATE_LIMIT_PER_MIN, 2500)),
     keyPrefix: "auth-me",
     skip: (req) => {
       const cleanPath = req.path.replace(/\/+$/, "");

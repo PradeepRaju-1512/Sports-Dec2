@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { and, asc, desc, eq, ilike, inArray, isNull, ne, notInArray, or } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.ts";
 import {
@@ -76,7 +76,14 @@ router.get("/directory", requireAuth, async (req, res) => {
       .from(users)
       .innerJoin(playerProfiles, eq(playerProfiles.userId, users.id))
       .where(and(...conditions))
-      .orderBy(asc(users.name))
+      .orderBy(
+        ...(q
+          ? [
+              sql`CASE WHEN lower(coalesce(${users.rollNumber}, '')) = lower(${q}) THEN 0 WHEN lower(coalesce(${users.rollNumber}, '')) LIKE lower(${q}) || '%' THEN 1 ELSE 2 END`,
+            ]
+          : []),
+        asc(users.name)
+      )
       .limit(30),
     db
       .select({

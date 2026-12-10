@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { sql } from "drizzle-orm";
 import pg from "pg";
 import * as schema from "./schema.ts";
+import { parseEnvInt } from "../lib/security.ts";
 
 const { Pool } = pg;
 
@@ -14,8 +15,8 @@ const isLocalhost =
   databaseUrl.includes("127.0.0.1") ||
   databaseUrl.includes("::1");
 
-const poolMax = Number(process.env.PG_POOL_MAX ?? 20);
-const statementTimeoutMs = Number(process.env.PG_STATEMENT_TIMEOUT_MS ?? 8000);
+const poolMax = parseEnvInt(process.env.PG_POOL_MAX, 20);
+const statementTimeoutMs = parseEnvInt(process.env.PG_STATEMENT_TIMEOUT_MS, 8000);
 
 function buildSslConfig(): false | { rejectUnauthorized: boolean; ca?: string } {
   if (isLocalhost) return false;

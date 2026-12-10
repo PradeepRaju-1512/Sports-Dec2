@@ -206,7 +206,7 @@ export async function saveValidatedUpload(
 
   const targetDir = subdir === "players" ? PLAYER_UPLOADS_DIR : UPLOADS_DIR;
   const fullPath = path.join(targetDir, filename);
-  fs.writeFileSync(fullPath, buffer);
+  await fs.promises.writeFile(fullPath, buffer);
 
   return {
     filename,

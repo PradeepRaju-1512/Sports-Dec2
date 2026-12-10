@@ -286,6 +286,9 @@ router.patch("/:id/academic", requireAuth, async (req, res) => {
     res.status(404).json({ error: "Player profile not found." });
     return;
   }
+  if (updated.userId) {
+    invalidateActorCache(updated.userId);
+  }
   res.json({ profile: updated });
 });
 

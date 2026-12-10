@@ -171,7 +171,8 @@ export function foldEvents(
         break;
       }
       case "ARMAGEDDON_SPAWNED": {
-        const b = createDefaultBoard(boardNo || 5, config, true);
+        const armageddonBoardNo = p.board_no != null || p.boardNo != null ? boardNo : 5;
+        const b = createDefaultBoard(armageddonBoardNo, config, true);
         if (p.white_side === "A" || p.white_side === "B") b.whiteSide = p.white_side;
         if (p.white_player_id) b.whitePlayerId = Number(p.white_player_id);
         if (p.black_player_id) b.blackPlayerId = Number(p.black_player_id);

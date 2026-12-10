@@ -189,6 +189,7 @@ export interface AuctionSnapshot {
     canRegister: boolean;
     isCaptain?: boolean;
     isActiveCaptain?: boolean;
+    captainSportIds?: number[];
   };
 }
 
@@ -214,6 +215,9 @@ function normalizeSnapshot(raw: Partial<AuctionSnapshot> | null | undefined): Au
       canRegister: Boolean(raw?.permissions?.canRegister),
       isCaptain: Boolean(raw?.permissions?.isCaptain),
       isActiveCaptain: Boolean(raw?.permissions?.isActiveCaptain),
+      captainSportIds: Array.isArray(raw?.permissions?.captainSportIds)
+        ? raw.permissions.captainSportIds
+        : [],
     },
   };
 }

@@ -55,6 +55,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
 
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [auctionMenuOpen, setAuctionMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -62,6 +63,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const [notifError, setNotifError] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<NotificationRow[]>([]);
   const archiveRef = useRef<HTMLDivElement | null>(null);
+  const auctionMenuRef = useRef<HTMLDivElement | null>(null);
   const notifRef = useRef<HTMLDivElement | null>(null);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -70,6 +72,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
       const target = e.target as Node;
       if (archiveOpen && archiveRef.current && !archiveRef.current.contains(target)) {
         setArchiveOpen(false);
+      }
+      if (auctionMenuOpen && auctionMenuRef.current && !auctionMenuRef.current.contains(target)) {
+        setAuctionMenuOpen(false);
       }
       if (notifOpen && notifRef.current && !notifRef.current.contains(target)) {
         setNotifOpen(false);
@@ -81,6 +86,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setArchiveOpen(false);
+        setAuctionMenuOpen(false);
         setNotifOpen(false);
         setAccountMenuOpen(false);
         setMobileMenuOpen(false);
@@ -92,7 +98,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       document.removeEventListener("mousedown", handleOutsideClick);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [archiveOpen, notifOpen, accountMenuOpen]);
+  }, [archiveOpen, auctionMenuOpen, notifOpen, accountMenuOpen]);
 
   // Onboarding state (fixed college = IIITT, collects Year/Batch, Branch, Semester)
   const [onbName, setOnbName] = useState(user?.name ?? "");
@@ -224,7 +230,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       }`}>
         <div className="max-w-[1440px] mx-auto px-3 sm:px-5 h-12 flex items-center justify-between gap-3">
           {/* Desktop Single-Row Left Nav (>= 1024px) */}
-          <nav className="hidden lg:flex items-center gap-1 xl:gap-2 min-w-0 flex-1">
+          <nav className="hidden lg:flex items-center gap-1 xl:gap-1.5 min-w-0 flex-1 pr-3">
             <NavLink to="/" end className={navLinkCls}>
               Home
             </NavLink>
@@ -280,19 +286,63 @@ export function Layout({ children }: { children: React.ReactNode }) {
             </div>
 
             <NavLink to="/tournaments/current" className={navLinkCls}>
-              Current Tournament
+              Tournament
             </NavLink>
 
-            {showAuction && (
+            {showAuction && showLiveAuction ? (
+              <div
+                ref={auctionMenuRef}
+                className="relative"
+                onMouseEnter={() => setAuctionMenuOpen(true)}
+                onMouseLeave={() => setAuctionMenuOpen(false)}
+              >
+                <button
+                  type="button"
+                  onClick={() => setAuctionMenuOpen((v) => !v)}
+                  className={`whitespace-nowrap px-2 xl:px-2.5 py-1 text-[11px] font-medium uppercase tracking-[0.1em] xl:tracking-[0.12em] transition flex items-center gap-1 ${
+                    location.pathname.startsWith("/auction") ||
+                    location.pathname.startsWith("/live-auction")
+                      ? theme === "light"
+                        ? "text-[#191919] font-bold"
+                        : "text-[#F5F2EB] font-bold"
+                      : theme === "light"
+                      ? "text-[#6B6B6B] hover:text-[#191919]"
+                      : "text-[#A39E96] hover:text-[#F5F2EB]"
+                  }`}
+                >
+                  Auction <ChevronDown className="w-3 h-3" />
+                </button>
+                {auctionMenuOpen && (
+                  <div className="absolute left-0 top-full pt-1 w-48 z-50 theme-popover">
+                    <div className="bg-[var(--bg-panel)] border border-[var(--border-rule)] py-1 shadow-2xl rounded">
+                      <Link
+                        to="/auction"
+                        onClick={() => setAuctionMenuOpen(false)}
+                        className="block px-3.5 py-2 text-[11px] font-medium text-[var(--ink-primary)] hover:bg-[#B91C1C]/20"
+                      >
+                        Auction Hub
+                      </Link>
+                      <Link
+                        to="/live-auction"
+                        onClick={() => setAuctionMenuOpen(false)}
+                        className="flex items-center gap-2 px-3.5 py-2 text-[11px] font-medium text-[var(--ink-primary)] hover:bg-[#B91C1C]/20 border-t border-[var(--border-rule)]"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#DC2626] animate-pulse shrink-0" />
+                        Live Auction Stage
+                      </Link>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : showAuction ? (
               <NavLink to="/auction" className={navLinkCls}>
                 Auction
               </NavLink>
-            )}
-            {showLiveAuction && (
+            ) : showLiveAuction ? (
               <NavLink to="/live-auction" className={navLinkCls}>
                 Live Auction
               </NavLink>
-            )}
+            ) : null}
 
             {/* Dynamic Live OR Upcoming */}
             {hasLiveMatches ? (
@@ -313,7 +363,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
             {canAccessScorerNav && (
               <NavLink to="/scorer" className={navLinkCls}>
-                Match Scorer
+                Scorer
               </NavLink>
             )}
 
@@ -321,9 +371,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
               Clubs
             </NavLink>
 
-            <NavLink to="/roles" className={navLinkCls}>
-              Governance
-            </NavLink>
+            {user && (
+              <NavLink to="/roles" className={navLinkCls}>
+                Governance
+              </NavLink>
+            )}
           </nav>
 
           {/* Mobile Brand Title */}
@@ -332,10 +384,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </Link>
 
           {/* Right Action Controls */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             {/* Demo Persona Switcher (compact responsive width + full tooltip) */}
             {demoSwitcherEnabled && (
-              <div className="hidden sm:flex items-center gap-1.5 min-w-0">
+              <div className="hidden sm:flex items-center gap-1.5 ml-3 min-w-0">
                 <span className="text-[11px] text-[#8B8680] hidden xl:inline">Role:</span>
                 <select
                   aria-label="Demo Persona Switcher"
@@ -348,7 +400,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   onChange={(e) =>
                     switchDemoPersona(e.target.value ? Number(e.target.value) : null)
                   }
-                  className="max-w-[165px] xl:max-w-[220px] truncate bg-[var(--bg-panel)] border border-[var(--border-rule)] text-[var(--ink-primary)] text-[11px] rounded px-2 py-1 focus:outline-none"
+                  className="max-w-[140px] xl:max-w-[185px] truncate bg-[var(--bg-panel)] border border-[var(--border-rule)] text-[var(--ink-primary)] text-[11px] rounded px-2 py-1 focus:outline-none"
                 >
                   <option value="">Public Guest (Logged Out)</option>
                   {demoPersonas.map((p) => (
@@ -586,7 +638,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
               {canAccessScorerNav && (
                 <Link to="/scorer" onClick={() => setMobileMenuOpen(false)} className="p-2 bg-[var(--bg-elevated)] border border-[var(--border-rule)] text-[var(--ink-primary)]">Match Scorer</Link>
               )}
-              <Link to="/roles" onClick={() => setMobileMenuOpen(false)} className="p-2 bg-[var(--bg-elevated)] border border-[var(--border-rule)] text-[var(--ink-primary)]">Governance</Link>
+              {user && (
+                <Link to="/roles" onClick={() => setMobileMenuOpen(false)} className="p-2 bg-[var(--bg-elevated)] border border-[var(--border-rule)] text-[var(--ink-primary)]">Governance</Link>
+              )}
               <Link to="/login" onClick={() => setMobileMenuOpen(false)} className={`p-2 border ${theme === "light" ? "bg-[#191919] text-[#FFFFFF] border-[#191919]" : "bg-[#161618] border-[#B91C1C]/50 text-[#F59E0B]"}`}>
                 {user ? "Switch Account" : "Sign In"}
               </Link>

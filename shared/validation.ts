@@ -125,6 +125,7 @@ export const SPORT_EVENT_TYPE_WHITELIST: Record<string, readonly string[]> = {
     "LIBERO_SWAP",
     "PHASE",
     "PENALTY_SHOOTOUT",
+    "REPLAY_LET",
   ],
   badminton: [
     "SET_FORMAT",
@@ -135,6 +136,7 @@ export const SPORT_EVENT_TYPE_WHITELIST: Record<string, readonly string[]> = {
     "POINT",
     "END_GAME",
     "SHUTTLE_CHANGE",
+    "LET_REPLAY",
     "CARD",
     "SANCTION",
     "MATCH_END",
@@ -149,10 +151,11 @@ export const SPORT_EVENT_TYPE_WHITELIST: Record<string, readonly string[]> = {
     "TIMEOUT",
     "EXPEDITE_TOGGLE",
     "EXPEDITE_SHOT",
+    "LET_REPLAY",
     "CARD",
     "SANCTION",
   ],
-  throwball: ["POINT", "TIMEOUT", "SET_SERVER"],
+  throwball: ["POINT", "TIMEOUT", "SET_SERVER", "REPLAY_LET"],
   kabaddi: [
     "RAID_TIMER_START",
     "RAID_TIMER_RESET",

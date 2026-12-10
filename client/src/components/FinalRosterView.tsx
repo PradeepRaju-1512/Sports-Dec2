@@ -131,7 +131,7 @@ export function FinalRosterView({
             to="/tournaments/current"
             className="px-3.5 py-2 rounded bg-[#141418] border border-[#10B981]/50 hover:border-[#10B981] text-[#10B981] font-bold uppercase flex items-center gap-1.5"
           >
-            Schedule Matches <ArrowRight className="w-3.5 h-3.5" />
+            {canPublishToTournament ? "Schedule Matches" : "View Tournament"} <ArrowRight className="w-3.5 h-3.5" />
           </Link>
           <button
             type="button"

@@ -4,7 +4,6 @@ import {
   ArrowLeftRight,
   Clock,
   Code2,
-  Edit3,
   Lock,
   Pause,
   Play,
@@ -124,8 +123,6 @@ export function ScorerPage() {
   const [busy, setBusy] = useState(false);
   const [offlineCount, setOfflineCount] = useState(0);
   const [inspectItem, setInspectItem] = useState<FormattedTimelineItem | null>(null);
-  const [editEventItem, setEditEventItem] = useState<FormattedTimelineItem | null>(null);
-  const [editEventPayloadText, setEditEventPayloadText] = useState("");
   const [highContrast, setHighContrast] = useState(false);
 
   // Football 4-zone scorer state
@@ -580,8 +577,15 @@ export function ScorerPage() {
       if (isRetryableNetworkOrTimeout) {
         const preservedKey =
           err instanceof ApiError && err.idempotencyKey ? err.idempotencyKey : idempotencyKey;
-        const raw = localStorage.getItem(offlineQueueKey);
-        const q = raw ? JSON.parse(raw) : [];
+        let q: Array<Record<string, unknown>> = [];
+        try {
+          const raw = localStorage.getItem(offlineQueueKey);
+          const parsedQueue = raw ? JSON.parse(raw) : [];
+          q = Array.isArray(parsedQueue) ? parsedQueue : [];
+        } catch {
+          localStorage.removeItem(offlineQueueKey);
+          q = [];
+        }
         q.push({
           matchId: activeMatch.match.id,
           eventType,
@@ -764,35 +768,6 @@ export function ScorerPage() {
     }
   };
 
-  const handleSaveEventEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeMatch || !editEventItem || !canActuallyScore || busy) return;
-    let parsedPayload: Record<string, unknown>;
-    try {
-      parsedPayload = JSON.parse(editEventPayloadText);
-    } catch {
-      notifyToast("error", "Invalid JSON payload in event editor.");
-      return;
-    }
-    setBusy(true);
-    try {
-      await apiFetch(`/api/matches/${activeMatch.match.id}/events/${editEventItem.seq}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          payloadJson: parsedPayload,
-          expectedVersion: activeMatch.match.version,
-        }),
-      });
-      setEditEventItem(null);
-      await loadMatch();
-      notifyToast("success", `Updated event #${editEventItem.seq}.`);
-    } catch (err) {
-      notifyToast("error", (err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const badgeClass = (tone: FormattedTimelineItem["badgeTone"]) => {
     switch (tone) {
       case "crimson":
@@ -843,38 +818,26 @@ export function ScorerPage() {
             </div>
             <div className="flex items-center gap-1 shrink-0">
               {canActuallyScore && activeMatch?.match.status === "LIVE" && !item.voided && (
-                <>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      setEditEventItem(item);
-                      setEditEventPayloadText(JSON.stringify(item.rawEvent.payloadJson ?? {}, null, 2));
-                    }}
-                    title="Edit Event"
-                    className="p-1.5 rounded bg-[#161618] border border-white/10 hover:border-[#D97706]/60 text-[#8B8680] hover:text-[#F5F2EB]"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => handleVoidSeq(item.seq)}
-                    title="Delete / Void Event"
-                    className="p-1.5 rounded bg-[#161618] border border-white/10 hover:border-[#DC2626]/60 text-[#8B8680] hover:text-[#FCA5A5]"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleVoidSeq(item.seq)}
+                  title="Delete / Void Event"
+                  className="p-1.5 rounded bg-[#161618] border border-white/10 hover:border-[#DC2626]/60 text-[#8B8680] hover:text-[#FCA5A5]"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
               )}
-              <button
-                type="button"
-                onClick={() => setInspectItem(item)}
-                title="Inspect Raw Event"
-                className="p-1.5 rounded bg-[#161618] border border-white/10 hover:border-[#D97706]/60 text-[#8B8680] hover:text-[#F5F2EB]"
-              >
-                <Code2 className="w-3.5 h-3.5" />
-              </button>
+              {hasGlobalSportsAuthority && (
+                <button
+                  type="button"
+                  onClick={() => setInspectItem(item)}
+                  title="Inspect Raw Event"
+                  className="p-1.5 rounded bg-[#161618] border border-white/10 hover:border-[#D97706]/60 text-[#8B8680] hover:text-[#F5F2EB]"
+                >
+                  <Code2 className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
         ))
@@ -1960,8 +1923,38 @@ export function ScorerPage() {
       </div>
 
       {!activeMatch ? (
-        <div className="rdr-panel rounded-lg p-8 text-center text-sm text-[#8B8680]">
-          Select a match to open the multi-sport scoring console.
+        <div className="rdr-panel rounded-lg p-8 text-center space-y-3">
+          <p className="text-sm text-[#8B8680]">
+            {!user
+              ? "Sign in as an assigned Match Scorer or Sports Secretary to score live matches."
+              : "Select a match to open the multi-sport scoring console."}
+          </p>
+          <Link
+            to="/matches"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-[#B91C1C] hover:bg-[#DC2626] text-xs font-bold uppercase text-[#F5F2EB]"
+          >
+            Open Match Center &rarr;
+          </Link>
+        </div>
+      ) : !canActuallyScore ? (
+        <div className="rdr-panel rdr-border-crimson rounded-lg p-8 text-center space-y-3">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded bg-[#161618] border border-[#D97706]/40 text-[#D97706] text-xs font-bold uppercase">
+            <Lock className="w-3.5 h-3.5" /> Read-Only Access
+          </div>
+          <h2 className="font-editorial text-2xl text-[#F5F2EB]">
+            {activeMatch.teamA.name} vs {activeMatch.teamB.name}
+          </h2>
+          <p className="text-xs text-[#8B8680] max-w-md mx-auto">
+            {!user
+              ? "Sign in as the assigned Match Scorer or Sports Secretary to access live scoring controls."
+              : `Live scoring controls are restricted to ${activeMatch.scorerUser?.name ?? "the assigned Match Scorer or Sports Secretary"}.`}
+          </p>
+          <Link
+            to={`/matches/${activeMatch.match.id}`}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-[#B91C1C] hover:bg-[#DC2626] text-xs font-bold uppercase text-[#F5F2EB]"
+          >
+            Open Match Center &rarr;
+          </Link>
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -2404,7 +2397,7 @@ export function ScorerPage() {
                         <button
                           disabled={busy}
                           onClick={() => handleTransition("COMPLETED")}
-                          className="px-3 py-1.5 rounded bg-[#D97706] text-[#08080A] text-xs font-bold uppercase"
+                          className="px-3 py-1.5 min-h-[40px] rounded bg-[#D97706] text-[#08080A] text-xs font-bold uppercase"
                         >
                           End Match
                         </button>
@@ -2417,7 +2410,7 @@ export function ScorerPage() {
                               setRevisedTargetInput(Number(cricDetail?.target ?? 60));
                               setShowRevisedTargetModal(true);
                             }}
-                            className="px-3 py-1.5 rounded bg-[#161618] border border-[#D97706]/60 text-[#F59E0B] text-xs font-semibold uppercase"
+                            className="px-3 py-1.5 min-h-[40px] rounded bg-[#161618] border border-[#D97706]/60 text-[#F59E0B] text-xs font-semibold uppercase"
                           >
                             Adjust Overs / Revised Target
                           </button>
@@ -2429,7 +2422,7 @@ export function ScorerPage() {
                         type="button"
                         disabled={busy}
                         onClick={() => setShowWalkoverModal(true)}
-                        className="px-3 py-1.5 rounded bg-[#161618] border border-[#DC2626]/50 text-[#FCA5A5] text-xs font-semibold uppercase"
+                        className="px-3 py-1.5 min-h-[40px] rounded bg-[#161618] border border-[#DC2626]/50 text-[#FCA5A5] text-xs font-semibold uppercase"
                       >
                         Declare Walkover / Forfeit
                       </button>
@@ -2894,51 +2887,6 @@ export function ScorerPage() {
         </div>
       )}
 
-      {/* Edit Timeline Event Modal */}
-      {editEventItem && (
-        <div className="fixed inset-0 z-[85] bg-black/80 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleSaveEventEdit}
-            className="rdr-panel rdr-border-crimson rounded-lg max-w-md w-full p-5 space-y-3 text-xs"
-          >
-            <div className="flex items-center justify-between border-b border-white/10 pb-2">
-              <h3 className="font-editorial text-xl text-[#F5F2EB]">
-                Edit Event #{editEventItem.seq} ({editEventItem.rawEvent.eventType})
-              </h3>
-              <button
-                type="button"
-                onClick={() => setEditEventItem(null)}
-                className="text-[#8B8680] hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="text-[#D6CFC2]">{editEventItem.headline}</div>
-            <textarea
-              rows={7}
-              value={editEventPayloadText}
-              onChange={(e) => setEditEventPayloadText(e.target.value)}
-              className="w-full bg-[#0D0D0F] border border-white/15 rounded p-3 font-mono text-[11px] text-[#F59E0B]"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setEditEventItem(null)}
-                className="px-3 py-1.5 rounded bg-white/10"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={busy}
-                className="px-4 py-1.5 rounded bg-[#B91C1C] font-bold uppercase text-[#F5F2EB]"
-              >
-                Save &amp; Replay
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
       <Modal
         open={showWalkoverModal}
         onClose={() => setShowWalkoverModal(false)}

@@ -79,6 +79,17 @@ export function validateProductionDeployConfig(): void {
   }
 }
 
+export function parseEnvInt(raw: string | undefined, fallback: number, min = 1): number {
+  if (raw === undefined) return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed < min) {
+    return fallback;
+  }
+  return parsed;
+}
+
 export function parseTrustProxySetting(): boolean | number | string {
   const raw = process.env.TRUST_PROXY?.trim();
   if (!raw) {
@@ -123,6 +134,7 @@ export function buildCorsOptions(): CorsOptionsDelegate<Request> {
       .filter(Boolean)
   );
   const isProd = process.env.NODE_ENV === "production";
+  const trustProxyEnabled = Boolean(parseTrustProxySetting());
 
   return (req, callback) => {
     const origin = req.headers.origin;
@@ -149,7 +161,9 @@ export function buildCorsOptions(): CorsOptionsDelegate<Request> {
 
     try {
       const parsed = new URL(origin);
-      const reqHost = String(req.headers["x-forwarded-host"] || req.headers.host || "")
+      const rawHost =
+        (trustProxyEnabled ? req.headers["x-forwarded-host"] : undefined) || req.headers.host || "";
+      const reqHost = String(rawHost)
         .split(",")[0]
         .trim()
         .toLowerCase();

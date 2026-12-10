@@ -149,11 +149,17 @@ export async function saveIdempotencyRecord(
       requestHash: idempotencyKeys.requestHash,
     })
     .from(idempotencyKeys)
-    .where(and(eq(idempotencyKeys.scope, input.scope), eq(idempotencyKeys.key, input.key)))
+    .where(
+      and(
+        eq(idempotencyKeys.scope, input.scope),
+        eq(idempotencyKeys.actorUserId, normalizedActorId),
+        eq(idempotencyKeys.key, input.key)
+      )
+    )
     .limit(1);
 
   if (existing) {
-    if (existing.actorUserId !== normalizedActorId || existing.requestHash !== input.requestHash) {
+    if (existing.requestHash !== input.requestHash) {
       throw new IdempotencyConflictError("Idempotency key conflict");
     }
     return;

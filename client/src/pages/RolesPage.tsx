@@ -288,7 +288,8 @@ export function RolesPage() {
       ) : (
         <>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Request Appoint / Remove Role */}
+            {/* Request Appoint / Remove Role (Club Secretary / Global Sports Authority only) */}
+            {hasGlobalSportsAuthority || hasRole("CLUB_SECRETARY") ? (
             <section className="rdr-panel rounded-lg p-5 space-y-4">
               <h2 className="font-editorial text-2xl flex items-center gap-2">
                 <UserPlus className="w-5 h-5 text-[#D97706]" /> Request Role Appointment or Removal
@@ -452,6 +453,16 @@ export function RolesPage() {
                 </button>
               </form>
             </section>
+            ) : (
+            <section className="rdr-panel rounded-lg p-5 space-y-2">
+              <h2 className="font-editorial text-2xl flex items-center gap-2">
+                <Shield className="w-5 h-5 text-[#D97706]" /> Campus Governance
+              </h2>
+              <p className="text-xs text-[#8B8680] leading-relaxed">
+                Role appointments and removals are initiated by Club Secretaries, the Sports Secretary, or the Faculty Advisor. Your active roles and pending governance updates are listed below.
+              </p>
+            </section>
+            )}
 
             {/* Sports Secretary & PED Admin Controls */}
             <section className="space-y-4">

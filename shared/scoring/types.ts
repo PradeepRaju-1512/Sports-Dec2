@@ -117,6 +117,15 @@ export function reduceClockFromEvents(events: MatchEventRecord[]): ClockState {
       running = false;
       anchorEpochMs = null;
       accumulatedMs = 0;
+    } else if (ev.eventType === "CLOCK_NUDGE") {
+      const deltaMs = Number(ev.payloadJson.deltaMs ?? 0);
+      if (Number.isFinite(deltaMs)) {
+        if (running && anchorEpochMs !== null) {
+          accumulatedMs += Math.max(0, t - anchorEpochMs);
+          anchorEpochMs = t;
+        }
+        accumulatedMs = Math.max(0, accumulatedMs + deltaMs);
+      }
     }
   }
   return { running, anchorEpochMs, accumulatedMs };

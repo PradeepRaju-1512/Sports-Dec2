@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import type { Request, Response } from "express";
+import { parseEnvInt } from "./security.ts";
 
 export type SseEventType =
   | "CONNECTED"
@@ -28,10 +29,10 @@ interface SseClient {
 }
 
 const SSE_CLIENT_COOKIE_NAME = "iiitt_sse_cid";
-const MAX_SSE_PER_USER = Number(process.env.MAX_SSE_PER_USER ?? 4);
-const MAX_SSE_PER_ANON_CLIENT = Number(process.env.MAX_SSE_PER_ANON_CLIENT ?? 4);
-const MAX_SSE_PER_IP = Number(process.env.MAX_SSE_PER_IP ?? 2000);
-const MAX_TOTAL_SSE_CLIENTS = Number(process.env.MAX_TOTAL_SSE_CLIENTS ?? 2500);
+const MAX_SSE_PER_USER = parseEnvInt(process.env.MAX_SSE_PER_USER, 4);
+const MAX_SSE_PER_ANON_CLIENT = parseEnvInt(process.env.MAX_SSE_PER_ANON_CLIENT, 4);
+const MAX_SSE_PER_IP = parseEnvInt(process.env.MAX_SSE_PER_IP, 2000);
+const MAX_TOTAL_SSE_CLIENTS = parseEnvInt(process.env.MAX_TOTAL_SSE_CLIENTS, 2500);
 
 const clients = new Set<SseClient>();
 let nextClientId = 1;
@@ -153,10 +154,15 @@ export function registerSseStream(req: Request, res: Response, userId: number | 
   client.cleanup = cleanup;
   clients.add(client);
 
-  res.write(`event: CONNECTED\ndata: ${JSON.stringify({ ok: true, ts: Date.now() })}\n\n`);
-
   req.on("close", cleanup);
+  res.on("close", cleanup);
   req.on("error", cleanup);
+
+  try {
+    res.write(`event: CONNECTED\ndata: ${JSON.stringify({ ok: true, ts: Date.now() })}\n\n`);
+  } catch {
+    cleanup();
+  }
 }
 
 export function broadcastSse(

@@ -1058,7 +1058,7 @@ export function VolleyballScorerPanel({
                   type="button"
                   disabled={busy}
                   onClick={() => handleSanction("DISQUALIFICATION")}
-                  className="py-1.5 rounded bg-white/10 border border-white/25 text-white font-semibold"
+                  className="py-1.5 rounded bg-[#141418] border border-white/15 text-[#D6CFC2] hover:border-[#D97706] font-semibold"
                 >
                   Disqualify
                 </button>

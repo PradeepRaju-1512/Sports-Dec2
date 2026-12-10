@@ -19,11 +19,13 @@ import {
 import { useApp } from "../context/AppContext.tsx";
 import { apiFetch, formatIST } from "../lib/api.ts";
 import { OdSheetModal } from "../components/OdSheetModal.tsx";
+import { Modal } from "../components/Modal.tsx";
 
 interface MottContender {
   playerProfileId: number;
   displayName: string;
   teamName: string;
+  track?: string;
   motmCount: number;
   goals: number;
   assists: number;
@@ -154,6 +156,7 @@ export function TournamentPage() {
   // Team Submission Modal (Searchable Multi-Select Student Picker)
   const [showTeamModal, setShowTeamModal] = useState(false);
   const [showOdModal, setShowOdModal] = useState(false);
+  const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
   const [editingTeamId, setEditingTeamId] = useState<number | null>(null);
   const [teamName, setTeamName] = useState("");
   const [teamCode, setTeamCode] = useState("");
@@ -1012,7 +1015,7 @@ export function TournamentPage() {
           {canManage && tournament.status === "ACTIVE" && (
             <button
               type="button"
-              onClick={handleArchiveTournament}
+              onClick={() => setShowArchiveConfirm(true)}
               className="px-3.5 py-2 rounded bg-[#141418] border border-white/15 hover:border-[#DC2626] text-xs font-bold uppercase tracking-wider text-[#D6CFC2]"
             >
               Complete &amp; Archive
@@ -1104,60 +1107,73 @@ export function TournamentPage() {
         </div>
 
         {/* Man of the Tournament Banner & Selector */}
-        {selectedSport && (selectedSport.mottPlayerName || (selectedSport.mottContenders?.length ?? 0) > 0) && (
-          <div className="rdr-panel rounded-lg p-4 border border-[#D97706]/40 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <Trophy className="w-5 h-5 text-[#F59E0B] shrink-0" />
-              <div>
-                <div className="text-[10px] uppercase tracking-widest text-[#D97706] font-bold">
-                  {selectedSport.name} Man of the Tournament
-                </div>
-                {selectedSport.mottPlayerName ? (
-                  <Link
-                    to={`/players/${selectedSport.mottPlayerProfileId}`}
-                    className="font-editorial text-2xl text-[#F5F2EB] hover:text-[#F59E0B]"
-                  >
-                    {selectedSport.mottPlayerName}
-                  </Link>
-                ) : (
-                  <div className="text-xs text-[#D6CFC2]">
-                    Top Contender:{" "}
-                    <span className="font-semibold text-[#F5F2EB]">
-                      {selectedSport.mottContenders?.[0]?.displayName}
-                    </span>{" "}
-                    <span className="font-mono text-[#F59E0B]">
-                      ({selectedSport.mottContenders?.[0]?.points ?? 0} pts)
-                    </span>
+        {(() => {
+          const filteredMottContenders = (selectedSport?.mottContenders ?? []).filter((c) =>
+            matchesTrack(c.track)
+          );
+          if (!selectedSport || (!selectedSport.mottPlayerName && filteredMottContenders.length === 0)) {
+            return null;
+          }
+          return (
+            <div className="rdr-panel rounded-lg p-4 border border-[#D97706]/40 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <Trophy className="w-5 h-5 text-[#F59E0B] shrink-0" />
+                <div>
+                  <div className="text-[10px] uppercase tracking-widest text-[#D97706] font-bold">
+                    {selectedSport.name} Man of the Tournament
                   </div>
-                )}
+                  {selectedSport.mottPlayerName ? (
+                    <Link
+                      to={`/players/${selectedSport.mottPlayerProfileId}`}
+                      className="font-editorial text-2xl text-[#F5F2EB] hover:text-[#F59E0B]"
+                    >
+                      {selectedSport.mottPlayerName}
+                    </Link>
+                  ) : (
+                    <div className="text-xs text-[#D6CFC2]">
+                      Top Contender:{" "}
+                      <span className="font-semibold text-[#F5F2EB]">
+                        {filteredMottContenders[0]?.displayName}
+                      </span>{" "}
+                      <span className="font-mono text-[#F59E0B]">
+                        ({filteredMottContenders[0]?.points ?? 0} pts)
+                      </span>
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
 
-            {canManage && (selectedSport.mottContenders?.length ?? 0) > 0 && (
-              <div className="flex items-center gap-2 text-xs">
-                <select
-                  value={selectedMottId || selectedSport.mottPlayerProfileId || selectedSport.mottContenders?.[0]?.playerProfileId || 0}
-                  onChange={(e) => setSelectedMottId(Number(e.target.value))}
-                  className="bg-[#08080A] border border-white/15 rounded px-2.5 py-1.5"
-                >
-                  {selectedSport.mottContenders?.map((c) => (
-                    <option key={c.playerProfileId} value={c.playerProfileId}>
-                      {c.displayName} ({c.teamName}) · {c.points} pts
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  disabled={mottBusy}
-                  onClick={handleConfirmMott}
-                  className="px-3 py-1.5 rounded bg-[#D97706] text-[#08080A] font-bold uppercase"
-                >
-                  {mottBusy ? "Saving..." : "Confirm MOTT"}
-                </button>
-              </div>
-            )}
-          </div>
-        )}
+              {canManage && filteredMottContenders.length > 0 && (
+                <div className="flex items-center gap-2 text-xs">
+                  <select
+                    value={
+                      selectedMottId ||
+                      selectedSport.mottPlayerProfileId ||
+                      filteredMottContenders[0]?.playerProfileId ||
+                      0
+                    }
+                    onChange={(e) => setSelectedMottId(Number(e.target.value))}
+                    className="bg-[#08080A] border border-white/15 rounded px-2.5 py-1.5"
+                  >
+                    {filteredMottContenders.map((c) => (
+                      <option key={c.playerProfileId} value={c.playerProfileId}>
+                        {c.displayName} ({c.teamName}) · {c.points} pts
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={mottBusy}
+                    onClick={handleConfirmMott}
+                    className="px-3 py-1.5 rounded bg-[#D97706] text-[#08080A] font-bold uppercase"
+                  >
+                    {mottBusy ? "Saving..." : "Confirm MOTT"}
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Selected Sport: Points Table + Past/Scheduled Matches */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -2153,6 +2169,39 @@ export function TournamentPage() {
             </form>
           </div>
         </div>
+      )}
+      {tournament && (
+        <Modal
+          open={showArchiveConfirm}
+          onClose={() => setShowArchiveConfirm(false)}
+          title="Complete & Archive Tournament"
+          variant="crimson"
+        >
+          <div className="space-y-4 text-xs">
+            <p className="text-[#D6CFC2] leading-relaxed">
+              Archiving <span className="font-bold text-[#F5F2EB]">{tournament.name}</span> will lock all final standings, move this tournament to the Permanent Archive, and end the active season. This action cannot be undone from the live hub.
+            </p>
+            <div className="flex justify-end gap-2 pt-2 border-t border-white/10">
+              <button
+                type="button"
+                onClick={() => setShowArchiveConfirm(false)}
+                className="px-3.5 py-2 min-h-[40px] rounded bg-[#141418] border border-white/15 text-[#D6CFC2] font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setShowArchiveConfirm(false);
+                  await handleArchiveTournament();
+                }}
+                className="px-4 py-2 min-h-[40px] rounded bg-[#B91C1C] hover:bg-[#DC2626] text-[#F5F2EB] font-bold uppercase"
+              >
+                Confirm &amp; Archive
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
       {tournament && (
         <OdSheetModal

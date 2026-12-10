@@ -4,6 +4,7 @@ import jwt from "jsonwebtoken";
 import { eq, and, sql } from "drizzle-orm";
 import { db } from "../db/index.ts";
 import { users, userRoles, playerProfiles } from "../db/schema.ts";
+import { parseEnvInt } from "../lib/security.ts";
 
 export interface ScopedRole {
   id: number;
@@ -51,7 +52,7 @@ export const OAUTH_STATE_COOKIE_NAME = "iiitt_oauth_state";
 const EPHEMERAL_DEV_SECRET = crypto.randomBytes(32).toString("hex");
 
 // Short-TTL in-memory actor cache to prevent 3 DB queries per /api/* request under 1,200+ concurrent users
-const ACTOR_CACHE_TTL_MS = Number(process.env.ACTOR_CACHE_TTL_MS ?? 15_000);
+const ACTOR_CACHE_TTL_MS = parseEnvInt(process.env.ACTOR_CACHE_TTL_MS, 15_000);
 const MAX_ACTOR_CACHE_ENTRIES = 5_000;
 const actorCache = new Map<number, { expiresAtMs: number; actor: SessionActor | null }>();
 

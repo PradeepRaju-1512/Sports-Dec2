@@ -57,18 +57,13 @@ function getSportEffectiveBasePrices(
   };
 }
 
-async function getActiveCaptainUserIds(auctionId: number): Promise<Set<number>> {
-  const [roleCaps, franchiseCaps, activeTournaments] = await Promise.all([
+async function getActiveCaptainsBySport(auctionId: number): Promise<Map<number, Set<number>>> {
+  const [franchiseCaps, activeTournaments] = await Promise.all([
     db
       .select({
-        userId: userRoles.userId,
-        auctionId: userRoles.auctionId,
-        tournamentId: userRoles.tournamentId,
+        sportId: auctionFranchises.sportId,
+        captainUserId: auctionFranchises.captainUserId,
       })
-      .from(userRoles)
-      .where(and(eq(userRoles.active, true), eq(userRoles.roleCode, "CAPTAIN"))),
-    db
-      .select({ captainUserId: auctionFranchises.captainUserId })
       .from(auctionFranchises)
       .where(
         and(
@@ -82,24 +77,27 @@ async function getActiveCaptainUserIds(auctionId: number): Promise<Set<number>> 
       .where(eq(tournaments.isCurrent, true)),
   ]);
 
-  const activeTournamentIds = new Set(activeTournaments.map((t) => t.id));
-  const ids = new Set<number>();
-
-  for (const rc of roleCaps) {
-    if (
-      (rc.auctionId === null || rc.auctionId === auctionId) &&
-      (rc.tournamentId === null || activeTournamentIds.has(rc.tournamentId))
-    ) {
-      ids.add(rc.userId);
+  const bySport = new Map<number, Set<number>>();
+  const addCaptain = (sportId: number, userId: number | null) => {
+    if (!userId) return;
+    let set = bySport.get(sportId);
+    if (!set) {
+      set = new Set<number>();
+      bySport.set(sportId, set);
     }
-  }
+    set.add(userId);
+  };
+
   for (const fc of franchiseCaps) {
-    if (fc.captainUserId) ids.add(fc.captainUserId);
+    addCaptain(fc.sportId, fc.captainUserId);
   }
 
   if (activeTournaments.length > 0) {
     const teamCaps = await db
-      .select({ captainUserId: teams.captainUserId })
+      .select({
+        sportId: teams.sportId,
+        captainUserId: teams.captainUserId,
+      })
       .from(teams)
       .where(
         and(
@@ -111,11 +109,11 @@ async function getActiveCaptainUserIds(auctionId: number): Promise<Set<number>> 
         )
       );
     for (const tc of teamCaps) {
-      if (tc.captainUserId) ids.add(tc.captainUserId);
+      addCaptain(tc.sportId, tc.captainUserId);
     }
   }
 
-  return ids;
+  return bySport;
 }
 
 function getIncrementalStep(
@@ -255,7 +253,7 @@ async function buildSharedAuctionBase(sportIdOverride?: number | null) {
     franchiseRows,
     regRows,
     rtmEntries,
-    activeCaptainIds,
+    activeCaptainsBySport,
     operatorRows,
     rawTeamRegs,
     inductedMems,
@@ -299,7 +297,7 @@ async function buildSharedAuctionBase(sportIdOverride?: number | null) {
       .select()
       .from(rtmEligibility)
       .where(eq(rtmEligibility.seasonYear, auction.seasonYear)),
-    getActiveCaptainUserIds(auction.id),
+    getActiveCaptainsBySport(auction.id),
     db
       .select({
         roleId: userRoles.id,
@@ -443,7 +441,8 @@ async function buildSharedAuctionBase(sportIdOverride?: number | null) {
   const publicFranchises = mapFranchises(false);
 
   const eligibleRegRows = regRows.filter(
-    ({ profile }) => !profile.userId || !activeCaptainIds.has(profile.userId)
+    ({ reg, profile }) =>
+      !profile.userId || !(activeCaptainsBySport.get(reg.sportId)?.has(profile.userId) ?? false)
   );
 
   const authRegistrations = eligibleRegRows.map(({ reg, profile }) => ({
@@ -514,7 +513,7 @@ async function buildSharedAuctionBase(sportIdOverride?: number | null) {
     publicActivePlayer,
     activeBids,
     rtmEntries,
-    activeCaptainIds,
+    activeCaptainsBySport,
     clubBySportId,
     inductedClubIdsByProfile,
   };
@@ -544,6 +543,7 @@ async function projectAuctionSnapshotForActor(
         canManageConfig: hasGlobalSportsAuthority(actor),
         canOperateStage: canOperateAuction(actor, null),
         canRegister: Boolean(actor && actor.accountType === "STUDENT"),
+        captainSportIds: [] as number[],
       },
     };
   }
@@ -570,6 +570,7 @@ async function projectAuctionSnapshotForActor(
         canRegister: false,
         isCaptain: false,
         isActiveCaptain: false,
+        captainSportIds: [] as number[],
       },
     };
   }
@@ -608,7 +609,15 @@ async function projectAuctionSnapshotForActor(
         (r) => r.submittedByUserId === actor.id || r.captainUserId === actor.id
       );
 
-  const isActiveCaptain = base.activeCaptainIds.has(actor.id);
+  const captainSportSet = new Set<number>();
+  for (const [sportId, capSet] of base.activeCaptainsBySport.entries()) {
+    if (capSet.has(actor.id)) captainSportSet.add(sportId);
+  }
+  for (const f of base.authFranchises) {
+    if (f.captainUserId === actor.id) captainSportSet.add(f.sportId);
+  }
+  const captainSportIds = Array.from(captainSportSet);
+  const isActiveCaptain = captainSportIds.length > 0;
 
   return {
     auction: base.auction,
@@ -630,10 +639,10 @@ async function projectAuctionSnapshotForActor(
       canOperateStage: canOperateAuction(actor, base.auction.id),
       canRegister:
         actor.accountType === "STUDENT" &&
-        !actor.roles.some((r) => NON_STUDENT_ROLES.includes(r.roleCode)) &&
-        !isActiveCaptain,
+        !actor.roles.some((r) => NON_STUDENT_ROLES.includes(r.roleCode)),
       isCaptain: myCaptainFranchiseIds.length > 0 || isActiveCaptain,
       isActiveCaptain,
+      captainSportIds,
     },
   };
 }
@@ -772,10 +781,10 @@ router.post("/registrations", requireAuth, async (req, res) => {
     return;
   }
 
-  const activeCaptainIds = await getActiveCaptainUserIds(auction.id);
-  if (activeCaptainIds.has(targetUserId)) {
+  const activeCaptainsBySport = await getActiveCaptainsBySport(auction.id);
+  if (activeCaptainsBySport.get(parsed.data.sportId)?.has(targetUserId)) {
     res.status(403).json({
-      error: "Team captains cannot register as biddable auction players.",
+      error: "Team captains cannot register as biddable players in that sport.",
     });
     return;
   }
@@ -792,7 +801,7 @@ router.post("/registrations", requireAuth, async (req, res) => {
       res.status(400).json({ error: "Auction registration is closed (deadline has passed)." });
       return;
     }
-  } else if (!["DRAFT", "REGISTRATION_OPEN", "FROZEN"].includes(auction.status)) {
+  } else if (!["DRAFT", "REGISTRATION_OPEN", "FROZEN", "LIVE"].includes(auction.status)) {
     res.status(400).json({ error: `Cannot add new players while auction is ${auction.status}.` });
     return;
   }
@@ -1087,17 +1096,33 @@ router.patch("/config", requireAuth, async (req, res) => {
       };
     }
 
+    const reopeningWithExpiredDeadline =
+      parsed.data.status === "REGISTRATION_OPEN" &&
+      parsed.data.registrationDeadline === undefined &&
+      lockedAuction.registrationDeadline !== null &&
+      new Date(lockedAuction.registrationDeadline).getTime() <= Date.now();
+
+    const leavingLive =
+      lockedAuction.status === "LIVE" &&
+      parsed.data.status !== undefined &&
+      parsed.data.status !== "LIVE";
+
     const [row] = await tx
       .update(auctions)
       .set({
         ...(parsed.data.name ? { name: parsed.data.name.trim() } : {}),
         ...(parsed.data.status ? { status: parsed.data.status } : {}),
+        ...(leavingLive || parsed.data.status === "REGISTRATION_OPEN"
+          ? { activePlayerId: null, projectorMode: "STAGE", projectorPaused: false }
+          : {}),
         ...(parsed.data.registrationDeadline !== undefined
           ? {
               registrationDeadline: parsed.data.registrationDeadline
                 ? new Date(parsed.data.registrationDeadline)
                 : null,
             }
+          : reopeningWithExpiredDeadline
+          ? { registrationDeadline: null }
           : {}),
         ...(parsed.data.clubBasePrice !== undefined
           ? { clubBasePrice: parsed.data.clubBasePrice }
@@ -1556,6 +1581,8 @@ router.patch("/registrations/:id", requireAuth, async (req, res) => {
     tier: z.enum(["MARQUEE", "TIER_1", "STANDARD"]).optional(),
     roundId: z.number().int().positive().nullable().optional(),
     status: z.enum(["REGISTERED", "ELIGIBLE", "IN_AUCTION", "SOLD", "UNSOLD", "INELIGIBLE"]).optional(),
+    gender: z.enum(["BOYS", "GIRLS"]).optional(),
+    track: z.enum(["COMBINED", "BOYS", "GIRLS"]).optional(),
     experience: z.string().max(400).nullable().optional(),
     achievements: z.string().max(400).nullable().optional(),
     photoUrl: z.string().max(500).nullable().optional(),
@@ -1595,22 +1622,57 @@ router.patch("/registrations/:id", requireAuth, async (req, res) => {
     return;
   }
 
-  const [updated] = await db
-    .update(auctionRegistrations)
-    .set({
-      ...(parsed.data.positionsJson ? { positionsJson: parsed.data.positionsJson } : {}),
-      ...(parsed.data.playerClass ? { playerClass: parsed.data.playerClass } : {}),
-      ...(parsed.data.basePrice !== undefined ? { basePrice: parsed.data.basePrice } : {}),
-      ...(parsed.data.tier ? { tier: parsed.data.tier } : {}),
-      ...(parsed.data.roundId !== undefined ? { roundId: parsed.data.roundId } : {}),
-      ...(parsed.data.status ? { status: parsed.data.status } : {}),
-      ...(parsed.data.experience !== undefined ? { experience: parsed.data.experience } : {}),
-      ...(parsed.data.achievements !== undefined ? { achievements: parsed.data.achievements } : {}),
-      ...(parsed.data.photoUrl !== undefined ? { photoUrl: parsed.data.photoUrl } : {}),
-    })
-    .where(eq(auctionRegistrations.id, regId))
-    .returning();
+  let syncedUserId: number | null = null;
+  const updated = await db.transaction(async (tx) => {
+    let nextGenderFields: { gender?: "BOYS" | "GIRLS"; track?: string } = {};
+    if (parsed.data.gender) {
+      const [parentAuction] = await tx
+        .select({ splitMode: auctions.splitMode })
+        .from(auctions)
+        .where(eq(auctions.id, existing.auctionId))
+        .limit(1);
+      nextGenderFields = {
+        gender: parsed.data.gender,
+        track: parentAuction?.splitMode === "SEPARATE_BOYS_GIRLS" ? parsed.data.gender : "COMBINED",
+      };
+      const [prof] = await tx
+        .update(playerProfiles)
+        .set({ gender: parsed.data.gender })
+        .where(eq(playerProfiles.id, existing.playerProfileId))
+        .returning({ userId: playerProfiles.userId });
+      if (prof?.userId) {
+        syncedUserId = prof.userId;
+        await tx
+          .update(users)
+          .set({ gender: parsed.data.gender })
+          .where(eq(users.id, prof.userId));
+      }
+    } else if (parsed.data.track) {
+      nextGenderFields = { track: parsed.data.track };
+    }
 
+    const [row] = await tx
+      .update(auctionRegistrations)
+      .set({
+        ...(parsed.data.positionsJson ? { positionsJson: parsed.data.positionsJson } : {}),
+        ...(parsed.data.playerClass ? { playerClass: parsed.data.playerClass } : {}),
+        ...(parsed.data.basePrice !== undefined ? { basePrice: parsed.data.basePrice } : {}),
+        ...(parsed.data.tier ? { tier: parsed.data.tier } : {}),
+        ...(parsed.data.roundId !== undefined ? { roundId: parsed.data.roundId } : {}),
+        ...(parsed.data.status ? { status: parsed.data.status } : {}),
+        ...nextGenderFields,
+        ...(parsed.data.experience !== undefined ? { experience: parsed.data.experience } : {}),
+        ...(parsed.data.achievements !== undefined ? { achievements: parsed.data.achievements } : {}),
+        ...(parsed.data.photoUrl !== undefined ? { photoUrl: parsed.data.photoUrl } : {}),
+      })
+      .where(eq(auctionRegistrations.id, regId))
+      .returning();
+    return row;
+  });
+
+  if (syncedUserId) {
+    invalidateActorCache(syncedUserId);
+  }
   await broadcastAuctionUpdate("AUCTION_UPDATED", { sportId: updated.sportId });
   res.json({ registration: updated });
 });
@@ -2003,13 +2065,14 @@ router.post("/next-player", requireAuth, async (req, res) => {
     ? await db.select().from(auctionRounds).where(eq(auctionRounds.id, auction.activeRoundId)).limit(1)
     : [];
 
-  const activeCaptainIds = await getActiveCaptainUserIds(auction.id);
+  const activeCaptainsBySport = await getActiveCaptainsBySport(auction.id);
+  const sportCaptainIds = activeCaptainsBySport.get(targetSportId) ?? new Set<number>();
   let captainProfileIds = new Set<number>();
-  if (activeCaptainIds.size > 0) {
+  if (sportCaptainIds.size > 0) {
     const capProfs = await db
       .select({ id: playerProfiles.id })
       .from(playerProfiles)
-      .where(inArray(playerProfiles.userId, Array.from(activeCaptainIds)));
+      .where(inArray(playerProfiles.userId, Array.from(sportCaptainIds)));
     captainProfileIds = new Set(capProfs.map((p) => p.id));
   }
 
@@ -3259,14 +3322,18 @@ router.post("/team-registrations", requireAuth, async (req, res) => {
     res.status(404).json({ error: "No active Prothymos auction found." });
     return;
   }
-  if (auction.status !== "REGISTRATION_OPEN") {
+  const isGlobalAdmin = hasGlobalSportsAuthority(req.actor);
+  if (
+    auction.status !== "REGISTRATION_OPEN" &&
+    !(isGlobalAdmin && auction.status === "FROZEN")
+  ) {
     res.status(400).json({ error: "Team registrations are closed because auction registration is not open." });
     return;
   }
   if (
     auction.registrationDeadline &&
     Date.now() > new Date(auction.registrationDeadline).getTime() &&
-    !hasGlobalSportsAuthority(req.actor)
+    !isGlobalAdmin
   ) {
     res.status(400).json({ error: "Auction team registration deadline has passed." });
     return;
@@ -3519,6 +3586,7 @@ router.patch("/team-registrations/:id/review", requireAuth, async (req, res) => 
             .where(
               and(
                 eq(auctionRegistrations.auctionId, lockedExisting.auctionId),
+                eq(auctionRegistrations.sportId, lockedExisting.sportId),
                 eq(auctionRegistrations.playerProfileId, capProfileId),
                 inArray(auctionRegistrations.status, ["REGISTERED", "ELIGIBLE", "UNSOLD", "IN_AUCTION"])
               )
@@ -3716,7 +3784,9 @@ router.post("/publish-rosters", requireAuth, async (req, res) => {
     let syncedTeamsCount = 0;
     let syncedPlayersCount = 0;
 
+    const grantedCaptainUserIds = new Set<number>();
     for (const f of approvedFranchises) {
+      if (f.captainUserId) grantedCaptainUserIds.add(f.captainUserId);
       let teamId = f.tournamentTeamId;
       if (teamId) {
         const [checkT] = await tx
@@ -3895,9 +3965,13 @@ router.post("/publish-rosters", requireAuth, async (req, res) => {
       tournamentName: currentT.name,
       syncedTeamsCount,
       syncedPlayersCount,
+      grantedCaptainUserIds: Array.from(grantedCaptainUserIds),
     };
   });
 
+  for (const uid of result.grantedCaptainUserIds) {
+    invalidateActorCache(uid);
+  }
   invalidateBootstrapCache();
   broadcastSse("NAV_UPDATED", { currentTournamentId: result.tournamentId });
   await broadcastAuctionUpdate("AUCTION_UPDATED", { publishedTournamentId: result.tournamentId });

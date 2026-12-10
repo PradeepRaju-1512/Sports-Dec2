@@ -178,3 +178,25 @@ export function computeStandingsForSport(
 
   return rows;
 }
+
+export function computeStandingsByTrack(
+  sportId: SportId,
+  teamsWithTrack: Array<{ id: number; track?: string | null }>,
+  completedMatches: CompletedMatchInput[]
+): ComputedStandingRow[] {
+  const teamsByTrack = new Map<string, number[]>();
+  for (const team of teamsWithTrack) {
+    const tr = team.track ?? "COMBINED";
+    const list = teamsByTrack.get(tr) ?? [];
+    list.push(team.id);
+    teamsByTrack.set(tr, list);
+  }
+
+  return Array.from(teamsByTrack.values()).flatMap((trackTeamIds) => {
+    const trackSet = new Set(trackTeamIds);
+    const trackMatches = completedMatches.filter(
+      (m) => trackSet.has(m.teamAId) && trackSet.has(m.teamBId)
+    );
+    return computeStandingsForSport(sportId, trackTeamIds, trackMatches);
+  });
+}

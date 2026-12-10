@@ -41,7 +41,7 @@ import {
   saveIdempotencyRecord,
 } from "../lib/http.ts";
 import { reduceMatchEvents } from "../../shared/scoring/reducers/index.ts";
-import { computeStandingsForSport } from "../../shared/scoring/standings.ts";
+import { computeStandingsByTrack } from "../../shared/scoring/standings.ts";
 import type { SportId } from "../../shared/scoring/types.ts";
 
 const router = Router();
@@ -333,6 +333,7 @@ router.post("/exhibition", requireAuth, async (req, res) => {
     lineupAJson: z.array(z.number().int().positive()).max(25).optional(),
     lineupBJson: z.array(z.number().int().positive()).max(25).optional(),
     scorerUserId: z.number().int().positive().nullable().optional(),
+    startLiveImmediately: z.boolean().optional().default(false),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
@@ -402,6 +403,13 @@ router.post("/exhibition", requireAuth, async (req, res) => {
   const shortB = deriveShortCode(parsed.data.customTeamBName, parsed.data.teamBShortCode, "TEAM B");
 
   const created = await db.transaction(async (tx) => {
+    const startLive = Boolean(parsed.data.startLiveImmediately);
+    const requestedScheduledAt = new Date(parsed.data.scheduledAt);
+    const effectiveScheduledAt =
+      startLive && requestedScheduledAt.getTime() <= Date.now()
+        ? new Date()
+        : requestedScheduledAt;
+
     const [row] = await tx
       .insert(matches)
       .values({
@@ -418,8 +426,9 @@ router.post("/exhibition", requireAuth, async (req, res) => {
         teamAShortCode: shortA,
         teamBShortCode: shortB,
         venue: parsed.data.venue.trim(),
-        scheduledAt: new Date(parsed.data.scheduledAt),
-        status: "UPCOMING",
+        scheduledAt: effectiveScheduledAt,
+        status: startLive ? "LIVE" : "UPCOMING",
+        scoreSummary: startLive ? "Live — In Progress" : null,
         scorerUserId: parsed.data.scorerUserId ?? null,
         lineupAJson: lineupA,
         lineupBJson: lineupB,
@@ -464,6 +473,9 @@ router.post("/exhibition", requireAuth, async (req, res) => {
   }
   invalidateBootstrapCache();
   broadcastSse("MATCH_STATUS", { matchId: created.id, status: created.status, matchCategory: "EXHIBITION" });
+  if (created.status === "LIVE") {
+    broadcastSse("NAV_UPDATED", { hasLiveMatches: true });
+  }
   res.status(201).json({ match: created });
 });
 
@@ -693,6 +705,16 @@ router.post("/:id/transition", requireAuth, async (req, res) => {
     }
   }
 
+  if (
+    parsed.data.winnerTeamId !== undefined &&
+    parsed.data.winnerTeamId !== null &&
+    parsed.data.winnerTeamId !== existing.teamAId &&
+    parsed.data.winnerTeamId !== existing.teamBId
+  ) {
+    res.status(400).json({ error: "winnerTeamId must match either Team A or Team B of this match." });
+    return;
+  }
+
   if (existing.version !== parsed.data.expectedVersion) {
     res.status(409).json({
       error: "Stale match version detected (concurrent update). Please refresh before continuing.",
@@ -804,8 +826,25 @@ router.post("/:id/transition", requireAuth, async (req, res) => {
           .update(playerMatchStats)
           .set({ isMvp: false })
           .where(eq(playerMatchStats.matchId, matchId));
-        const mvpTeamId =
-          parsed.data.winnerTeamId ?? existing.winnerTeamId ?? existing.teamAId;
+        const matchTeamIds = [existing.teamAId, existing.teamBId].filter(
+          (tid): tid is number => typeof tid === "number"
+        );
+        let mvpTeamId: number | null = null;
+        if (matchTeamIds.length > 0) {
+          const [rosterEntry] = await tx
+            .select({ teamId: teamRosters.teamId })
+            .from(teamRosters)
+            .where(
+              and(
+                inArray(teamRosters.teamId, matchTeamIds),
+                eq(teamRosters.playerProfileId, parsed.data.motmPlayerProfileId)
+              )
+            )
+            .limit(1);
+          mvpTeamId = rosterEntry?.teamId ?? null;
+        }
+        mvpTeamId =
+          mvpTeamId ?? parsed.data.winnerTeamId ?? existing.winnerTeamId ?? existing.teamAId;
         if (mvpTeamId) {
           await tx
             .insert(playerMatchStats)
@@ -1510,6 +1549,12 @@ router.patch("/:id/events/:seq", requireAuth, async (req, res) => {
     res.status(400).json({ error: "Invalid event edit payload." });
     return;
   }
+  if (!isMatchEventPayloadWithinLimit(parsed.data.payloadJson, MAX_MATCH_EVENT_PAYLOAD_BYTES)) {
+    res.status(400).json({
+      error: `Event payload exceeds ${MAX_MATCH_EVENT_PAYLOAD_BYTES} bytes.`,
+    });
+    return;
+  }
 
   const result = await db.transaction(async (tx) => {
     const [match] = await tx
@@ -1568,25 +1613,32 @@ router.patch("/:id/events/:seq", requireAuth, async (req, res) => {
       .where(eq(matchEvents.matchId, matchId))
       .orderBy(asc(matchEvents.seq));
 
-    const derived = reduceMatchEvents(
-      (sport?.slug as SportId) ?? "cricket",
-      allEvents.map((e) => ({
-        id: e.id,
-        seq: e.seq,
-        occurredAt: e.occurredAt.toISOString(),
-        matchClockMs: e.matchClockMs,
-        eventType: e.eventType,
-        payloadJson: e.payloadJson,
-        voided: e.voided,
-      })),
-      {
-        teamAShort: teamA?.shortCode ?? "TEAM A",
-        teamBShort: teamB?.shortCode ?? "TEAM B",
-        lineupA: match.lineupAJson,
-        lineupB: match.lineupBJson,
-        ...(match.configJson as Record<string, unknown>),
-      }
-    );
+    let derived;
+    try {
+      derived = reduceMatchEvents(
+        (sport?.slug as SportId) ?? "cricket",
+        allEvents.map((e) => ({
+          id: e.id,
+          seq: e.seq,
+          occurredAt: e.occurredAt.toISOString(),
+          matchClockMs: e.matchClockMs,
+          eventType: e.eventType,
+          payloadJson: e.payloadJson,
+          voided: e.voided,
+        })),
+        {
+          teamAShort: teamA?.shortCode ?? "TEAM A",
+          teamBShort: teamB?.shortCode ?? "TEAM B",
+          lineupA: match.lineupAJson,
+          lineupB: match.lineupBJson,
+          ...(match.configJson as Record<string, unknown>),
+        }
+      );
+    } catch (err) {
+      const badErr = new Error((err as Error).message || "Invalid event payload for sport reducer.");
+      (badErr as Error & { status?: number }).status = 400;
+      throw badErr;
+    }
 
     const [updatedMatch] = await tx
       .update(matches)
@@ -1636,16 +1688,6 @@ router.patch("/:id/lineup", requireAuth, async (req, res) => {
     return;
   }
 
-  const [match] = await db.select().from(matches).where(eq(matches.id, matchId)).limit(1);
-  if (!match) {
-    res.status(404).json({ error: "Match not found." });
-    return;
-  }
-  if (match.status === "COMPLETED") {
-    res.status(409).json({ error: "Cannot edit lineup on a completed match." });
-    return;
-  }
-
   const uniqueIds = Array.from(new Set(parsed.data.playerProfileIds));
   if (uniqueIds.length > 0) {
     const excludedIds = await getExcludedNonStudentIds();
@@ -1664,19 +1706,35 @@ router.patch("/:id/lineup", requireAuth, async (req, res) => {
     }
   }
 
-  const targetTeamId = parsed.data.side === "A" ? match.teamAId : match.teamBId;
-  const team = targetTeamId
-    ? (await db.select().from(teams).where(eq(teams.id, targetTeamId)).limit(1))[0] ?? null
-    : null;
-  const isTeamCaptain = Boolean(team && team.captainUserId === req.actor!.id);
-  const isScorerOrAdmin = canScoreMatch(req.actor, match.scorerUserId);
+  const outcome = await db.transaction(async (tx) => {
+    const [match] = await tx
+      .select()
+      .from(matches)
+      .where(eq(matches.id, matchId))
+      .for("update")
+      .limit(1);
+    if (!match) {
+      return { ok: false as const, status: 404, error: "Match not found." };
+    }
+    if (match.status === "COMPLETED") {
+      return { ok: false as const, status: 409, error: "Cannot edit lineup on a completed match." };
+    }
 
-  if (!isTeamCaptain && !isScorerOrAdmin) {
-    res.status(403).json({ error: "Only the team Captain, assigned Scorer, or Sports Secretary can update lineup." });
-    return;
-  }
+    const targetTeamId = parsed.data.side === "A" ? match.teamAId : match.teamBId;
+    const team = targetTeamId
+      ? (await tx.select().from(teams).where(eq(teams.id, targetTeamId)).limit(1))[0] ?? null
+      : null;
+    const isTeamCaptain = Boolean(team && team.captainUserId === req.actor!.id);
+    const isScorerOrAdmin = canScoreMatch(req.actor, match.scorerUserId);
 
-  const [updated] = await db.transaction(async (tx) => {
+    if (!isTeamCaptain && !isScorerOrAdmin) {
+      return {
+        ok: false as const,
+        status: 403,
+        error: "Only the team Captain, assigned Scorer, or Sports Secretary can update lineup.",
+      };
+    }
+
     const [row] = await tx
       .update(matches)
       .set(
@@ -1699,15 +1757,21 @@ router.patch("/:id/lineup", requireAuth, async (req, res) => {
         reason: parsed.data.overrideReason ?? "Match-scoped lineup adjustment",
       }
     );
-    return [row];
+    return { ok: true as const, match: row };
   });
 
+  if (!outcome.ok) {
+    res.status(outcome.status).json({ error: outcome.error });
+    return;
+  }
+
+  invalidateMatchCache(matchId);
   broadcastSse("MATCH_LINEUP", {
     matchId,
     side: parsed.data.side,
     playerProfileIds: uniqueIds,
   });
-  res.json({ match: updated });
+  res.json({ match: outcome.match });
 });
 
 router.post("/:id/lineup/members", requireAuth, async (req, res) => {
@@ -1732,16 +1796,6 @@ router.post("/:id/lineup/members", requireAuth, async (req, res) => {
     return;
   }
 
-  const [match] = await db.select().from(matches).where(eq(matches.id, matchId)).limit(1);
-  if (!match) {
-    res.status(404).json({ error: "Match not found." });
-    return;
-  }
-  if (match.status === "COMPLETED") {
-    res.status(409).json({ error: "Cannot edit lineup on a completed match." });
-    return;
-  }
-
   const excludedIds = await getExcludedNonStudentIds();
   const [profile] = await db
     .select({ id: playerProfiles.id, userId: users.id, accountType: users.accountType })
@@ -1758,20 +1812,31 @@ router.post("/:id/lineup/members", requireAuth, async (req, res) => {
     return;
   }
 
-  const currentList = Array.isArray(
-    parsed.data.side === "A" ? match.lineupAJson : match.lineupBJson
-  )
-    ? [...(parsed.data.side === "A" ? match.lineupAJson : match.lineupBJson)]
-    : [];
+  const outcome = await db.transaction(async (tx) => {
+    const [match] = await tx
+      .select()
+      .from(matches)
+      .where(eq(matches.id, matchId))
+      .for("update")
+      .limit(1);
+    if (!match) {
+      return { ok: false as const, status: 404, error: "Match not found." };
+    }
+    if (match.status === "COMPLETED") {
+      return { ok: false as const, status: 409, error: "Cannot edit lineup on a completed match." };
+    }
 
-  let nextList: number[];
-  if (parsed.data.action === "ADD") {
-    nextList = Array.from(new Set([...currentList, parsed.data.playerProfileId]));
-  } else {
-    nextList = currentList.filter((id) => id !== parsed.data.playerProfileId);
-  }
+    const currentList = Array.isArray(
+      parsed.data.side === "A" ? match.lineupAJson : match.lineupBJson
+    )
+      ? [...(parsed.data.side === "A" ? match.lineupAJson : match.lineupBJson)]
+      : [];
 
-  const [updated] = await db.transaction(async (tx) => {
+    const nextList =
+      parsed.data.action === "ADD"
+        ? Array.from(new Set([...currentList, parsed.data.playerProfileId]))
+        : currentList.filter((id) => id !== parsed.data.playerProfileId);
+
     const [row] = await tx
       .update(matches)
       .set(parsed.data.side === "A" ? { lineupAJson: nextList } : { lineupBJson: nextList })
@@ -1783,11 +1848,17 @@ router.post("/:id/lineup/members", requireAuth, async (req, res) => {
       action: parsed.data.action,
       playerProfileId: parsed.data.playerProfileId,
     });
-    return [row];
+    return { ok: true as const, match: row };
   });
 
+  if (!outcome.ok) {
+    res.status(outcome.status).json({ error: outcome.error });
+    return;
+  }
+
+  invalidateMatchCache(matchId);
   broadcastSse("MATCH_STATUS", { matchId });
-  res.json({ match: updated });
+  res.json({ match: outcome.match });
 });
 
 async function recomputeStandingsForTournamentSport(
@@ -1855,11 +1926,7 @@ async function recomputeStandingsForTournamentSport(
     };
   });
 
-  const computed = computeStandingsForSport(
-    sportSlug,
-    sportTeams.map((t) => t.id),
-    completedInputs
-  );
+  const computed = computeStandingsByTrack(sportSlug, sportTeams, completedInputs);
 
   for (const row of computed) {
     await tx

@@ -162,6 +162,56 @@ html[data-theme="light"] .notification-button:hover {
   }
 }
 
+@keyframes unsoldStamp {
+  0% {
+    opacity: 0;
+    transform: scale(1.7) rotate(8deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(0.93) rotate(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(2deg);
+  }
+}
+
+@keyframes bidFlashRing {
+  0% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.75), 0 0 0 0 rgba(16, 185, 129, 0.45);
+    transform: scale(0.99);
+  }
+  45% {
+    box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.45), 0 0 28px rgba(16, 185, 129, 0.35);
+    transform: scale(1.015);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0), 0 0 0 0 rgba(16, 185, 129, 0);
+    transform: scale(1);
+  }
+}
+
+@keyframes cardSpotlightIn {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes rtmPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(6, 182, 212, 0.45), 0 0 12px rgba(245, 158, 11, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(6, 182, 212, 0.15), 0 0 22px rgba(245, 158, 11, 0.55);
+  }
+}
+
 .animate-auction-slide {
   animation: auctionSlideIn 0.35s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -172,6 +222,22 @@ html[data-theme="light"] .notification-button:hover {
 
 .animate-gavel-stamp {
   animation: gavelStamp 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-unsold-stamp {
+  animation: unsoldStamp 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-bid-flash {
+  animation: bidFlashRing 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-card-spotlight {
+  animation: cardSpotlightIn 0.38s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-rtm-pulse {
+  animation: rtmPulse 1.6s ease-in-out infinite;
 }
 
 .leading-gold-glow {
@@ -285,14 +351,29 @@ html[data-theme="light"] footer {
 }
 
 html[data-theme="light"] .bg-\[\#08080A\],
+html[data-theme="light"] .bg-\[\#0A0A0C\],
 html[data-theme="light"] .bg-\[\#0D0D0F\],
 html[data-theme="light"] .bg-\[\#0D0D0F\]\/50,
 html[data-theme="light"] .bg-\[\#0D0D0F\]\/95,
 html[data-theme="light"] .bg-\[\#101012\],
 html[data-theme="light"] .bg-\[\#111113\],
 html[data-theme="light"] .bg-\[\#141418\],
-html[data-theme="light"] .bg-\[\#161618\] {
-  background-color: #ffffff !important;
+html[data-theme="light"] .bg-\[\#161618\],
+html[data-theme="light"] .bg-\[\#18181E\] {
+  background-color: #f7f7f5 !important;
+  color: #191919 !important;
+}
+
+html[data-theme="light"] .bg-\[\#1A1212\],
+html[data-theme="light"] .bg-\[\#1B1314\],
+html[data-theme="light"] .bg-\[\#2A0B0B\] {
+  background-color: #fef2f2 !important;
+  color: #991b1b !important;
+}
+
+html[data-theme="light"] .bg-\[\#09221A\] {
+  background-color: #ecfdf5 !important;
+  color: #065f46 !important;
 }
 
 html[data-theme="light"] .text-\[\#F5F2EB\],
@@ -300,7 +381,8 @@ html[data-theme="light"] .text-\[\#D6CFC2\] {
   color: #191919 !important;
 }
 
-html[data-theme="light"] .text-\[\#8B8680\] {
+html[data-theme="light"] .text-\[\#8B8680\],
+html[data-theme="light"] .text-\[\#9B968E\] {
   color: #57534e !important;
 }
 

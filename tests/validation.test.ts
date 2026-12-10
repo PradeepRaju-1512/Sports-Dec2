@@ -163,9 +163,13 @@ test("Match eventType whitelist and payload size cap enforce sport-specific rule
   assert.equal(isAllowedMatchEventType("chess", "MOVE_PLAYED"), true);
   assert.equal(isAllowedMatchEventType("kabaddi", "RAID_COMPLETED"), true);
 
-  // Common lifecycle events allowed across sports
+  // Common lifecycle & replay events allowed across sports
   assert.equal(isAllowedMatchEventType("cricket", "MATCH_START"), true);
   assert.equal(isAllowedMatchEventType("badminton", "CUSTOM_NOTE"), true);
+  assert.equal(isAllowedMatchEventType("badminton", "LET_REPLAY"), true);
+  assert.equal(isAllowedMatchEventType("table_tennis", "LET_REPLAY"), true);
+  assert.equal(isAllowedMatchEventType("volleyball", "REPLAY_LET"), true);
+  assert.equal(isAllowedMatchEventType("throwball", "REPLAY_LET"), true);
 
   // Cross-sport or arbitrary eventTypes rejected
   assert.equal(isAllowedMatchEventType("cricket", "GOAL"), false);

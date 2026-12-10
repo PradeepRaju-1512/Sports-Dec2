@@ -13,7 +13,7 @@ import {
   userRoles,
   users,
 } from "../db/schema.ts";
-import { requireAuth } from "../middleware/auth.ts";
+import { invalidateActorCache, requireAuth } from "../middleware/auth.ts";
 import {
   canEvaluateClubTrial,
   canManageClubActivity,
@@ -197,8 +197,36 @@ router.get("/:slug", async (req, res) => {
     ? membershipRows.find((m) => m.playerProfileId === req.actor!.playerProfileId) ?? null
     : null;
 
-  const inductionQueue = canManage
+  const coordinatorBatches = new Set<string>();
+  if (req.actor) {
+    for (const r of req.actor.roles) {
+      if (r.roleCode === "CLUB_COORDINATOR" && r.clubId === club.id && r.batchScope) {
+        coordinatorBatches.add(r.batchScope);
+      }
+    }
+    for (const m of membershipRows) {
+      if (
+        m.role === "COORDINATOR" &&
+        m.status === "INDUCTED" &&
+        (m.userId === req.actor.id ||
+          (req.actor.playerProfileId && m.playerProfileId === req.actor.playerProfileId)) &&
+        m.batchScope
+      ) {
+        coordinatorBatches.add(m.batchScope);
+      }
+    }
+  }
+
+  const inductionQueue = canDecide
     ? membershipRows.filter((m) => m.status !== "INDUCTED")
+    : canManage
+    ? coordinatorBatches.has("ALL")
+      ? membershipRows.filter((m) => m.status !== "INDUCTED")
+      : membershipRows.filter(
+          (m) =>
+            m.status !== "INDUCTED" &&
+            (coordinatorBatches.has(m.batch) || (myApplication !== null && m.id === myApplication.id))
+        )
     : myApplication
     ? [myApplication]
     : [];
@@ -912,6 +940,9 @@ async function handleInductionDecision(req: Request, res: Response) {
   }
 
   if (target.userId) {
+    if (parsed.data.decision === "INDUCTED") {
+      invalidateActorCache(target.userId);
+    }
     broadcastSse("NOTIFICATION", { clubSlug: club.slug }, [target.userId]);
   }
   res.json({ membership: txResult.membership });
@@ -995,6 +1026,7 @@ router.post("/:slug/coordinators", requireAuth, async (req, res) => {
     return;
   }
 
+  invalidateActorCache(parsed.data.userId);
   broadcastSse("NOTIFICATION", { clubSlug: club.slug }, [parsed.data.userId]);
   res.status(201).json({ membership: outcome.membership });
 });
@@ -1061,6 +1093,7 @@ router.delete("/:slug/coordinators/:membershipId", requireAuth, async (req, res)
   }
 
   if (removed.targetUserId) {
+    invalidateActorCache(removed.targetUserId);
     broadcastSse("NOTIFICATION", { clubSlug: club.slug }, [removed.targetUserId]);
   }
   res.json({ ok: true, removed });
@@ -1160,6 +1193,7 @@ router.delete("/:slug/members/:membershipId", requireAuth, async (req, res) => {
   });
 
   if (target.userId) {
+    invalidateActorCache(target.userId);
     broadcastSse("NOTIFICATION", { clubSlug: club.slug }, [target.userId]);
   }
   res.json({ ok: true, removedMembershipId: membershipId });

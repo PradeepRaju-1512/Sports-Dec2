@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { reduceMatchEvents } from "../shared/scoring/reducers/index.ts";
-import { computeElapsedClockMs, resolveClockState } from "../shared/scoring/types.ts";
-import { computeStandingsForSport } from "../shared/scoring/standings.ts";
+import { reduceClockFromEvents, computeElapsedClockMs, resolveClockState } from "../shared/scoring/types.ts";
+import { computeStandingsByTrack, computeStandingsForSport } from "../shared/scoring/standings.ts";
 import { formatMatchTimeline } from "../shared/scoring/formatEvent.ts";
 import { buildCricketScorecard, buildFootballScorecard } from "../shared/scoring/scorecard.ts";
+import { computeMottContendersForSport } from "../shared/scoring/mott.ts";
 
 test("Cricket reducer computes runs, extras, wickets, overs, and tombstone undo cleanly", () => {
   const events = [
@@ -578,4 +579,367 @@ test("Cricket TARGET_REVISION updates oversLimit, target, and winning condition"
   assert.equal(detail.isTargetRevised, true);
   assert.equal(detail.innings2Complete, true);
   assert.equal(state.suggestedWinnerSide, "B");
+});
+
+test("computeStandingsByTrack ranks Boys and Girls tracks independently 1..N", () => {
+  const mkMatch = (teamAId: number, teamBId: number, winnerTeamId: number, aScore: number, bScore: number) => ({
+    teamAId,
+    teamBId,
+    winnerTeamId,
+    sportId: "football" as const,
+    derived: {
+      sportId: "football" as const,
+      teamAScoreLabel: String(aScore),
+      teamBScoreLabel: String(bScore),
+      summaryText: `${aScore}-${bScore}`,
+      teamANumeric: aScore,
+      teamBNumeric: bScore,
+      periodLabel: "FT",
+      clock: { running: false, anchorEpochMs: null, accumulatedMs: 0 },
+      suggestedWinnerSide: (winnerTeamId === teamAId ? "A" : "B") as "A" | "B",
+      activeEventCount: 1,
+      detail: {},
+    },
+  });
+
+  const rows = computeStandingsByTrack(
+    "football",
+    [
+      { id: 1, track: "BOYS" },
+      { id: 2, track: "BOYS" },
+      { id: 3, track: "GIRLS" },
+      { id: 4, track: "GIRLS" },
+    ],
+    [mkMatch(1, 2, 1, 3, 0), mkMatch(3, 4, 3, 2, 1)]
+  );
+
+  assert.equal(rows.find((r) => r.teamId === 1)?.rank, 1);
+  assert.equal(rows.find((r) => r.teamId === 2)?.rank, 2);
+  assert.equal(rows.find((r) => r.teamId === 3)?.rank, 1);
+  assert.equal(rows.find((r) => r.teamId === 4)?.rank, 2);
+});
+
+test("computeStandingsForSport calculates Cricket NRR accurately", () => {
+  const teamAEvents = Array.from({ length: 6 }, (_, i) => ({
+    seq: i + 1,
+    occurredAt: (i + 1) * 1000,
+    eventType: "BALL",
+    payloadJson: { side: "A", runs: 2 },
+  }));
+  const teamBEvents = [
+    ...teamAEvents,
+    { seq: 7, occurredAt: 7000, eventType: "INNINGS_SWITCH", payloadJson: { battingSide: "B" } },
+    ...Array.from({ length: 6 }, (_, i) => ({
+      seq: 8 + i,
+      occurredAt: (8 + i) * 1000,
+      eventType: "BALL",
+      payloadJson: { side: "B", runs: 1 },
+    })),
+  ];
+  const derived = reduceMatchEvents("cricket", teamBEvents, { oversPerInnings: 1 });
+  const standings = computeStandingsForSport("cricket", [10, 20], [
+    { teamAId: 10, teamBId: 20, winnerTeamId: 10, sportId: "cricket", derived },
+  ]);
+  const aRow = standings.find((r) => r.teamId === 10)!;
+  const bRow = standings.find((r) => r.teamId === 20)!;
+  assert.equal(aRow.nrr, 6);
+  assert.equal(bRow.nrr, -6);
+});
+
+test("buildCricketScorecard handles RETIRED_HURT, dismissedBatterId, and Super Over isolation", () => {
+  const scorecard = buildCricketScorecard(
+    {
+      id: 1,
+      status: "COMPLETED",
+      venue: "Main Ground",
+      scheduledAt: new Date(1000),
+      roundLabel: "Final",
+    },
+    [
+      {
+        seq: 1,
+        occurredAt: 1000,
+        eventType: "BALL",
+        payloadJson: { side: "A", runs: 4, batterId: 1, nonStrikerId: 2, bowlerId: 10 },
+      },
+      {
+        seq: 2,
+        occurredAt: 2000,
+        eventType: "BALL",
+        payloadJson: {
+          side: "A",
+          runs: 0,
+          wicket: true,
+          wicketType: "RETIRED_HURT",
+          batterId: 3,
+          nonStrikerId: 2,
+          bowlerId: 10,
+        },
+      },
+      {
+        seq: 3,
+        occurredAt: 3000,
+        eventType: "BALL",
+        payloadJson: {
+          side: "A",
+          runs: 1,
+          wicket: true,
+          wicketType: "RUN_OUT",
+          batterId: 1,
+          nonStrikerId: 2,
+          dismissedBatterId: 2,
+          bowlerId: 10,
+        },
+      },
+      { seq: 4, occurredAt: 4000, eventType: "INNINGS_SWITCH", payloadJson: { battingSide: "B" } },
+      {
+        seq: 5,
+        occurredAt: 5000,
+        eventType: "BALL",
+        payloadJson: { side: "B", runs: 6, batterId: 11, bowlerId: 3 },
+      },
+      { seq: 6, occurredAt: 6000, eventType: "SUPER_OVER_START", payloadJson: { battingSide: "A" } },
+      {
+        seq: 7,
+        occurredAt: 7000,
+        eventType: "BALL",
+        payloadJson: { side: "A", runs: 6, batterId: 1, bowlerId: 10 },
+      },
+    ],
+    {
+      sideA: {
+        id: 1,
+        name: "Team A",
+        shortCode: "TMA",
+        roster: [
+          { playerProfileId: 1, displayName: "Striker One", playingRole: "Batter" },
+          { playerProfileId: 2, displayName: "NonStriker Two", playingRole: "Batter" },
+          { playerProfileId: 3, displayName: "Bowler Three", playingRole: "Bowler" },
+        ],
+      },
+      sideB: {
+        id: 2,
+        name: "Team B",
+        shortCode: "TMB",
+        roster: [
+          { playerProfileId: 10, displayName: "Bowler Ten", playingRole: "Bowler" },
+          { playerProfileId: 11, displayName: "Batter Eleven", playingRole: "Batter" },
+        ],
+      },
+    }
+  );
+
+  const inn1 = scorecard.innings[0];
+  assert.equal(inn1.wickets, 1); // RETIRED_HURT not counted as team wicket
+  assert.equal(inn1.bowlingRows[0].wickets, 0); // neither RETIRED_HURT nor RUN_OUT credited to bowler
+  assert.equal(inn1.battingRows.find((b) => b.playerId === 1)?.notOut, true);
+  assert.equal(inn1.battingRows.find((b) => b.playerId === 2)?.notOut, false);
+
+  const inn2 = scorecard.innings[1];
+  assert.equal(inn2.totalRuns, 6); // Super Over ball excluded from 2nd innings
+  assert.equal(inn2.oversDisplay, "0.1");
+});
+
+test("Table Tennis doubles rotation advances sequentially without skipping in deuce", () => {
+  const events: Array<{ seq: number; occurredAt: number; eventType: string; payloadJson: Record<string, unknown> }> = [
+    {
+      seq: 1,
+      occurredAt: 1000,
+      eventType: "SET_FORMAT",
+      payloadJson: { discipline: "DOUBLES" },
+    },
+    {
+      seq: 2,
+      occurredAt: 1500,
+      eventType: "SET_DOUBLES_PAIR",
+      payloadJson: { a1: 101, a2: 102, b1: 201, b2: 202 },
+    },
+  ];
+  let seq = 3;
+  for (let i = 0; i < 10; i++) {
+    events.push({ seq: seq++, occurredAt: seq * 1000, eventType: "POINT", payloadJson: { side: "A" } });
+    events.push({ seq: seq++, occurredAt: seq * 1000, eventType: "POINT", payloadJson: { side: "B" } });
+  }
+  const at10_10 = reduceMatchEvents("table_tennis", events).detail as {
+    activeServerPlayerId: number;
+    activeReceiverPlayerId: number;
+  };
+  events.push({ seq: seq++, occurredAt: seq * 1000, eventType: "POINT", payloadJson: { side: "A" } });
+  const at11_10 = reduceMatchEvents("table_tennis", events).detail as {
+    activeServerPlayerId: number;
+    activeReceiverPlayerId: number;
+  };
+  events.push({ seq: seq++, occurredAt: seq * 1000, eventType: "POINT", payloadJson: { side: "B" } });
+  const at11_11 = reduceMatchEvents("table_tennis", events).detail as {
+    activeServerPlayerId: number;
+    activeReceiverPlayerId: number;
+  };
+
+  // Cycle at 10-10 (step 10 % 4 = 2: A2->B2), 11-10 (step 3: B2->A1), 11-11 (step 0: A1->B1)
+  assert.deepEqual([at10_10.activeServerPlayerId, at10_10.activeReceiverPlayerId], [102, 202]);
+  assert.deepEqual([at11_10.activeServerPlayerId, at11_10.activeReceiverPlayerId], [202, 101]);
+  assert.deepEqual([at11_11.activeServerPlayerId, at11_11.activeReceiverPlayerId], [101, 201]);
+});
+
+test("Chess ARMAGEDDON_SPAWNED defaults to board 5 without overwriting board 1", () => {
+  const derived = reduceMatchEvents("chess", [
+    { seq: 1, occurredAt: 1000, eventType: "BOARD_INITIALIZED", payloadJson: { board_no: 1, white_side: "A" } },
+    { seq: 2, occurredAt: 2000, eventType: "ARMAGEDDON_SPAWNED", payloadJson: { white_side: "B" } },
+  ]);
+  const detail = derived.detail as { boards: Array<{ boardNo: number; isArmageddon: boolean }> };
+  assert.equal(detail.boards.some((b) => b.boardNo === 1 && !b.isArmageddon), true);
+  assert.equal(detail.boards.some((b) => b.boardNo === 5 && b.isArmageddon), true);
+});
+
+test("reduceClockFromEvents applies CLOCK_NUDGE cleanly", () => {
+  const clock = reduceClockFromEvents([
+    { seq: 1, occurredAt: 1000, eventType: "CLOCK_START", payloadJson: { anchorEpochMs: 1000 } },
+    { seq: 2, occurredAt: 3000, eventType: "CLOCK_NUDGE", payloadJson: { deltaMs: 5000 } },
+    { seq: 3, occurredAt: 4000, eventType: "CLOCK_PAUSE", payloadJson: {} },
+  ]);
+  assert.equal(clock.running, false);
+  assert.equal(clock.accumulatedMs, 8000);
+});
+
+test("computeMottContendersForSport scores Cricket runs, wickets, fielding dismissals, and track", () => {
+  const contenders = computeMottContendersForSport({
+    sportSlug: "cricket",
+    completedMatches: [
+      {
+        id: 1,
+        teamAId: 10,
+        teamBId: 20,
+        motmPlayerProfileId: 101,
+        lineupAJson: [101],
+        lineupBJson: [201, 202],
+      },
+    ],
+    matchEvents: [
+      {
+        matchId: 1,
+        eventType: "BALL",
+        voided: false,
+        payloadJson: { side: "A", runs: 6, batterId: 101, bowlerId: 201 },
+      },
+      {
+        matchId: 1,
+        eventType: "BALL",
+        voided: false,
+        payloadJson: {
+          side: "A",
+          runs: 0,
+          wicket: true,
+          wicketType: "CAUGHT",
+          batterId: 101,
+          bowlerId: 201,
+          fielderId: 202,
+        },
+      },
+    ],
+    mvpByMatchId: {},
+    rosterNameMap: {
+      101: { name: "Batter A", teamId: 10 },
+      201: { name: "Bowler B", teamId: 20 },
+      202: { name: "Fielder B", teamId: 20 },
+    },
+    teamMap: {
+      10: { name: "Boys Alpha", track: "BOYS" },
+      20: { name: "Boys Beta", track: "BOYS" },
+    },
+  });
+
+  const batter = contenders.find((c) => c.playerProfileId === 101)!;
+  const bowler = contenders.find((c) => c.playerProfileId === 201)!;
+  const fielder = contenders.find((c) => c.playerProfileId === 202)!;
+  assert.equal(batter.points, 16); // 10 MOTM + 6 runs
+  assert.equal(batter.track, "BOYS");
+  assert.equal(bowler.points, 15); // 1 wicket * 15
+  assert.equal(fielder.points, 8); // 1 catch * 8
+});
+
+test("computeMottContendersForSport awards Football clean sheets only to lineup + subbed-in players", () => {
+  const contenders = computeMottContendersForSport({
+    sportSlug: "football",
+    completedMatches: [
+      {
+        id: 2,
+        teamAId: 30,
+        teamBId: 40,
+        motmPlayerProfileId: null,
+        lineupAJson: [301],
+        lineupBJson: [401],
+      },
+    ],
+    matchEvents: [
+      {
+        matchId: 2,
+        eventType: "GOAL",
+        voided: false,
+        payloadJson: { side: "A", scorerId: 301, assistId: 302 },
+      },
+      {
+        matchId: 2,
+        eventType: "SUB",
+        voided: false,
+        payloadJson: { side: "A", playerInId: 302 },
+      },
+    ],
+    mvpByMatchId: {},
+    rosterNameMap: {
+      301: { name: "Starter", teamId: 30 },
+      302: { name: "Subbed In", teamId: 30 },
+      303: { name: "Unused Bench", teamId: 30 },
+      401: { name: "Opponent", teamId: 40 },
+    },
+    teamMap: {
+      30: { name: "Girls Lions", track: "GIRLS" },
+      40: { name: "Girls Tigers", track: "GIRLS" },
+    },
+  });
+
+  const starter = contenders.find((c) => c.playerProfileId === 301)!;
+  const subbedIn = contenders.find((c) => c.playerProfileId === 302)!;
+  const bench = contenders.find((c) => c.playerProfileId === 303);
+  assert.equal(starter.cleanSheets, 1);
+  assert.equal(starter.points, 8); // 5 goal + 3 clean sheet
+  assert.equal(starter.track, "GIRLS");
+  assert.equal(subbedIn.cleanSheets, 1);
+  assert.equal(subbedIn.points, 6); // 3 assist + 3 clean sheet
+  assert.equal(bench, undefined); // unused bench player receives no clean sheet
+});
+
+test("computeMottContendersForSport attributes Kabaddi actions to raiderId/defenderId", () => {
+  const contenders = computeMottContendersForSport({
+    sportSlug: "kabaddi",
+    completedMatches: [
+      {
+        id: 3,
+        teamAId: 50,
+        teamBId: 60,
+        motmPlayerProfileId: 501,
+        lineupAJson: [501],
+        lineupBJson: [601],
+      },
+    ],
+    matchEvents: [
+      {
+        matchId: 3,
+        eventType: "RAID_COMPLETED",
+        voided: false,
+        payloadJson: { side: "A", raiderId: 501, defenderId: 601 },
+      },
+    ],
+    mvpByMatchId: {},
+    rosterNameMap: {
+      501: { name: "Raider", teamId: 50 },
+      601: { name: "Defender", teamId: 60 },
+    },
+    teamMap: {
+      50: { name: "Titans", track: "COMBINED" },
+      60: { name: "Falcons", track: "COMBINED" },
+    },
+  });
+
+  assert.equal(contenders.find((c) => c.playerProfileId === 501)?.points, 12); // 10 MOTM + 2 action
+  assert.equal(contenders.find((c) => c.playerProfileId === 601)?.points, 2); // 2 action
 });
