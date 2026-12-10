@@ -136,7 +136,7 @@ export function registerSseStream(req: Request, res: Response, userId: number | 
     } catch {
       cleanup();
     }
-  }, 25000);
+  }, 8000);
 
   const client: SseClient = {
     id: nextClientId++,

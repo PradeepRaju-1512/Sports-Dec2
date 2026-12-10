@@ -30,6 +30,14 @@ import { computeMottContendersForSport, type MottContender } from "../../shared/
 
 const router = Router();
 
+const CURRENT_TOURNAMENT_CACHE_TTL_MS = 2_000;
+let currentTournamentCache: { expiresAtMs: number; data: Record<string, unknown> } | null = null;
+let inFlightCurrentTournamentPromise: Promise<Record<string, unknown>> | null = null;
+
+export function invalidateCurrentTournamentCache(): void {
+  currentTournamentCache = null;
+}
+
 router.get("/sports", async (_req, res) => {
   const allSports = await db.select().from(sports).orderBy(asc(sports.displayOrder));
   res.json({ sports: allSports });
@@ -48,6 +56,49 @@ router.get("/", async (_req, res) => {
 });
 
 router.get("/current", async (req, res) => {
+  const now = Date.now();
+  const canManage = hasGlobalSportsAuthority(req.actor);
+  const canExportOdSheet =
+    canManage ||
+    Boolean(
+      req.actor?.roles.some(
+        (r) => r.roleCode === "CLUB_SECRETARY" || r.roleCode === "CLUB_COORDINATOR"
+      )
+    );
+
+  if (currentTournamentCache && now < currentTournamentCache.expiresAtMs) {
+    res.json({
+      ...currentTournamentCache.data,
+      canManage,
+      ...(currentTournamentCache.data.tournament
+        ? { permissions: { canManage, canExportOdSheet } }
+        : {}),
+    });
+    return;
+  }
+
+  if (!inFlightCurrentTournamentPromise) {
+    inFlightCurrentTournamentPromise = (async () => {
+      const shared = await computeSharedCurrentTournament();
+      currentTournamentCache = {
+        expiresAtMs: Date.now() + CURRENT_TOURNAMENT_CACHE_TTL_MS,
+        data: shared,
+      };
+      return shared;
+    })().finally(() => {
+      inFlightCurrentTournamentPromise = null;
+    });
+  }
+
+  const shared = await inFlightCurrentTournamentPromise;
+  res.json({
+    ...shared,
+    canManage,
+    ...(shared.tournament ? { permissions: { canManage, canExportOdSheet } } : {}),
+  });
+});
+
+async function computeSharedCurrentTournament(): Promise<Record<string, unknown>> {
   const [current] = await db
     .select()
     .from(tournaments)
@@ -64,7 +115,7 @@ router.get("/current", async (req, res) => {
         .orderBy(desc(tournaments.startsAt), desc(tournaments.id)),
       db.select().from(sports).orderBy(asc(sports.displayOrder)),
     ]);
-    res.json({
+    return {
       tournament: null,
       sports: [],
       teams: [],
@@ -72,9 +123,7 @@ router.get("/current", async (req, res) => {
       matches: [],
       upcomingTournaments,
       allSports,
-      canManage: hasGlobalSportsAuthority(req.actor),
-    });
-    return;
+    };
   }
 
   const [configuredSports, allSports] = await Promise.all([
@@ -176,7 +225,7 @@ router.get("/current", async (req, res) => {
   }
 
   const nowMs = Date.now();
-  res.json({
+  return {
     tournament: current,
     sports: configuredSports.map((s) => {
       const mottId = s.mottPlayerProfileId ?? null;
@@ -204,19 +253,8 @@ router.get("/current", async (req, res) => {
       sport: sportMap[m.sportId] ?? null,
     })),
     allSports,
-    canManage: hasGlobalSportsAuthority(req.actor),
-    permissions: {
-      canManage: hasGlobalSportsAuthority(req.actor),
-      canExportOdSheet:
-        hasGlobalSportsAuthority(req.actor) ||
-        Boolean(
-          req.actor?.roles.some(
-            (r) => r.roleCode === "CLUB_SECRETARY" || r.roleCode === "CLUB_COORDINATOR"
-          )
-        ),
-    },
-  });
-});
+  };
+}
 
 router.get("/:id/od-sheet", requireAuth, async (req, res) => {
   const tournamentId = parsePositiveIntId(req.params.id);
@@ -535,6 +573,7 @@ router.post("/", requireAuth, async (req, res) => {
     invalidateBootstrapCache();
     broadcastSse("NAV_UPDATED", { currentTournamentId: created.id });
   }
+  invalidateCurrentTournamentCache();
   if (parsed.data.notifyEveryone) {
     broadcastSse("NOTIFICATION", { tournamentId: created.id });
   }
@@ -667,6 +706,7 @@ router.patch("/:id", requireAuth, async (req, res) => {
     })
   );
 
+  invalidateCurrentTournamentCache();
   invalidateBootstrapCache();
   broadcastSse("NAV_UPDATED", { currentTournamentId: updated.isCurrent ? updated.id : null });
   res.json({ tournament: updated });
@@ -842,6 +882,7 @@ router.patch("/:id/config", requireAuth, async (req, res) => {
   if (parsed.data.notifyEveryone) {
     broadcastSse("NOTIFICATION", { tournamentId: updated.id });
   }
+  invalidateCurrentTournamentCache();
   invalidateBootstrapCache();
   broadcastSse("NAV_UPDATED", { currentTournamentId: updated.isCurrent ? updated.id : null });
   res.json({ tournament: updated });
@@ -887,6 +928,7 @@ router.patch("/:id/status", requireAuth, async (req, res) => {
     })
   );
 
+  invalidateCurrentTournamentCache();
   invalidateBootstrapCache();
   broadcastSse("NAV_UPDATED", { currentTournamentId: updated.isCurrent ? updated.id : null });
   res.json({ tournament: updated });
@@ -923,6 +965,7 @@ router.post("/:id/archive", requireAuth, async (req, res) => {
     })
   );
 
+  invalidateCurrentTournamentCache();
   invalidateBootstrapCache();
   broadcastSse("NAV_UPDATED", { currentTournamentId: updated.isCurrent ? updated.id : null });
   res.json({ tournament: updated });
@@ -1381,6 +1424,7 @@ router.patch("/teams/:teamId/review", requireAuth, async (req, res) => {
     res.status(404).json({ error: "Team not found." });
     return;
   }
+  invalidateCurrentTournamentCache();
   if (updated.captainUserId) {
     invalidateActorCache(updated.captainUserId);
     broadcastSse("NOTIFICATION", { teamId, decision: parsed.data.decision }, [updated.captainUserId]);
@@ -1569,6 +1613,7 @@ router.post("/:id/matches", requireAuth, async (req, res) => {
     return;
   }
 
+  invalidateCurrentTournamentCache();
   res.status(201).json({ match: fixtureOutcome.created });
 });
 
@@ -1622,6 +1667,7 @@ router.patch("/:id/sports/:sportId/mott", requireAuth, async (req, res) => {
     res.status(404).json({ error: "Tournament sport configuration not found." });
     return;
   }
+  invalidateCurrentTournamentCache();
   res.json({ ok: true, mottPlayerProfileId: updated.mottPlayerProfileId });
 });
 

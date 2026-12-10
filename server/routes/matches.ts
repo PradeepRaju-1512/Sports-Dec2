@@ -32,6 +32,7 @@ import {
 import { getExcludedNonStudentIds } from "../lib/clubLeadership.ts";
 import { broadcastSse } from "../lib/sse.ts";
 import { invalidateBootstrapCache } from "./bootstrap.ts";
+import { invalidateCurrentTournamentCache } from "./tournaments.ts";
 import {
   computeRequestPayloadHash,
   extractIdempotencyKey,
@@ -47,12 +48,22 @@ import type { SportId } from "../../shared/scoring/types.ts";
 const router = Router();
 
 const MATCH_CACHE_TTL_MS = 2_000;
+const MATCHES_LIST_CACHE_TTL_MS = 2_000;
 const MAX_MATCH_CACHE_ENTRIES = 200;
 type HydratedMatchPayload = NonNullable<Awaited<ReturnType<typeof hydrateMatchFull>>>;
+type MatchesListPayload = {
+  liveMatches: Array<Record<string, unknown>>;
+  upcomingMatches: Array<Record<string, unknown>>;
+  completedMatches: Array<Record<string, unknown>>;
+};
 const matchCache = new Map<number, { expiresAtMs: number; data: HydratedMatchPayload }>();
 const inFlightMatchHydrations = new Map<number, Promise<HydratedMatchPayload | null>>();
+let matchesListCache: { expiresAtMs: number; data: MatchesListPayload } | null = null;
+let inFlightMatchesListPromise: Promise<MatchesListPayload> | null = null;
 
 export function invalidateMatchCache(matchId?: number): void {
+  matchesListCache = null;
+  invalidateCurrentTournamentCache();
   if (typeof matchId === "number") {
     matchCache.delete(matchId);
     return;
@@ -274,48 +285,63 @@ async function hydrateMatchFull(matchId: number) {
 }
 
 router.get("/", async (_req, res) => {
-  const allMatches = await db
-    .select()
-    .from(matches)
-    .orderBy(desc(matches.scheduledAt));
+  const now = Date.now();
+  if (matchesListCache && now < matchesListCache.expiresAtMs) {
+    res.json(matchesListCache.data);
+    return;
+  }
 
-  const allSports = await db.select().from(sports);
-  const allTeams = await db.select().from(teams);
-  const allTournaments = await db.select().from(tournaments);
+  if (!inFlightMatchesListPromise) {
+    inFlightMatchesListPromise = (async () => {
+      const [allMatches, allSports, allTeams, allTournaments] = await Promise.all([
+        db.select().from(matches).orderBy(desc(matches.scheduledAt)),
+        db.select().from(sports),
+        db.select().from(teams),
+        db.select().from(tournaments),
+      ]);
 
-  const sportMap = Object.fromEntries(allSports.map((s) => [s.id, s]));
-  const teamMap = Object.fromEntries(allTeams.map((t) => [t.id, t]));
-  const tourMap = Object.fromEntries(allTournaments.map((t) => [t.id, t]));
+      const sportMap = Object.fromEntries(allSports.map((s) => [s.id, s]));
+      const teamMap = Object.fromEntries(allTeams.map((t) => [t.id, t]));
+      const tourMap = Object.fromEntries(allTournaments.map((t) => [t.id, t]));
 
-  const formatted = allMatches
-    .filter((m) => m.tournamentId === null || tourMap[m.tournamentId]?.status !== "ARCHIVED")
-    .map((m) => {
-      const dbTeamA = m.teamAId ? teamMap[m.teamAId] : null;
-      const dbTeamB = m.teamBId ? teamMap[m.teamBId] : null;
-      const teamAName = dbTeamA?.name ?? m.customTeamAName ?? "Team A";
-      const teamBName = dbTeamB?.name ?? m.customTeamBName ?? "Team B";
-      return {
-        ...m,
-        sport: sportMap[m.sportId] ?? null,
-        teamA: dbTeamA ?? {
-          id: 0,
-          name: teamAName,
-          shortCode: m.teamAShortCode ?? deriveShortCode(teamAName, null, "TEAM A"),
-        },
-        teamB: dbTeamB ?? {
-          id: 0,
-          name: teamBName,
-          shortCode: m.teamBShortCode ?? deriveShortCode(teamBName, null, "TEAM B"),
-        },
-        tournamentName: m.tournamentId ? (tourMap[m.tournamentId]?.name ?? "") : "Exhibition / Friendly",
+      const formatted = allMatches
+        .filter((m) => m.tournamentId === null || tourMap[m.tournamentId]?.status !== "ARCHIVED")
+        .map((m) => {
+          const dbTeamA = m.teamAId ? teamMap[m.teamAId] : null;
+          const dbTeamB = m.teamBId ? teamMap[m.teamBId] : null;
+          const teamAName = dbTeamA?.name ?? m.customTeamAName ?? "Team A";
+          const teamBName = dbTeamB?.name ?? m.customTeamBName ?? "Team B";
+          return {
+            ...m,
+            sport: sportMap[m.sportId] ?? null,
+            teamA: dbTeamA ?? {
+              id: 0,
+              name: teamAName,
+              shortCode: m.teamAShortCode ?? deriveShortCode(teamAName, null, "TEAM A"),
+            },
+            teamB: dbTeamB ?? {
+              id: 0,
+              name: teamBName,
+              shortCode: m.teamBShortCode ?? deriveShortCode(teamBName, null, "TEAM B"),
+            },
+            tournamentName: m.tournamentId ? (tourMap[m.tournamentId]?.name ?? "") : "Exhibition / Friendly",
+          };
+        });
+
+      const payload: MatchesListPayload = {
+        liveMatches: formatted.filter((m) => m.status === "LIVE"),
+        upcomingMatches: formatted.filter((m) => m.status === "UPCOMING"),
+        completedMatches: formatted.filter((m) => m.status === "COMPLETED"),
       };
+      matchesListCache = { expiresAtMs: Date.now() + MATCHES_LIST_CACHE_TTL_MS, data: payload };
+      return payload;
+    })().finally(() => {
+      inFlightMatchesListPromise = null;
     });
+  }
 
-  res.json({
-    liveMatches: formatted.filter((m) => m.status === "LIVE"),
-    upcomingMatches: formatted.filter((m) => m.status === "UPCOMING"),
-    completedMatches: formatted.filter((m) => m.status === "COMPLETED"),
-  });
+  const payload = await inFlightMatchesListPromise;
+  res.json(payload);
 });
 
 router.post("/exhibition", requireAuth, async (req, res) => {

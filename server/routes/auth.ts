@@ -29,52 +29,70 @@ import {
 
 const router = Router();
 
+const DEMO_PERSONAS_CACHE_TTL_MS = 5_000;
+type DemoPersonaEntry = {
+  id: number;
+  name: string;
+  email: string;
+  batch: string;
+  roles: string[];
+};
+let demoPersonasCache: { expiresAtMs: number; data: DemoPersonaEntry[] } | null = null;
+let inFlightDemoPersonasPromise: Promise<DemoPersonaEntry[]> | null = null;
+
+const ROLE_PRIORITY: Record<string, number> = {
+  FACULTY_ADVISOR: 1,
+  SPORTS_SECRETARY: 2,
+  SUPER_ADMIN: 3,
+  CLUB_SECRETARY: 4,
+  CLUB_COORDINATOR: 5,
+  MATCH_SCORER: 6,
+  AUCTION_OPERATOR: 7,
+  AUCTIONEER: 8,
+  CAPTAIN: 9,
+  EQUIPMENT_STAFF: 10,
+  TOURNAMENT_MANAGER: 11,
+  CLUB_MEMBER: 12,
+  STUDENT: 99,
+};
+
+async function getCachedDemoPersonas(): Promise<DemoPersonaEntry[]> {
+  const now = Date.now();
+  if (demoPersonasCache && now < demoPersonasCache.expiresAtMs) {
+    return demoPersonasCache.data;
+  }
+  if (!inFlightDemoPersonasPromise) {
+    inFlightDemoPersonasPromise = (async () => {
+      const [allUsers, allRoles] = await Promise.all([
+        db.select().from(users).orderBy(asc(users.id)),
+        db.select().from(userRoles).where(eq(userRoles.active, true)),
+      ]);
+      const data = allUsers.map((u) => ({
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        batch: u.batch,
+        roles: Array.from(
+          new Set(
+            allRoles
+              .filter((r) => r.userId === u.id)
+              .sort((a, b) => (ROLE_PRIORITY[a.roleCode] ?? 50) - (ROLE_PRIORITY[b.roleCode] ?? 50))
+              .map((r) => r.roleCode)
+          )
+        ),
+      }));
+      demoPersonasCache = { expiresAtMs: Date.now() + DEMO_PERSONAS_CACHE_TTL_MS, data };
+      return data;
+    })().finally(() => {
+      inFlightDemoPersonasPromise = null;
+    });
+  }
+  return inFlightDemoPersonasPromise;
+}
+
 router.get("/me", async (req, res) => {
   const demoEnabled = isDemoSwitcherEnabled();
-  let demoPersonas: Array<{
-    id: number;
-    name: string;
-    email: string;
-    batch: string;
-    roles: string[];
-  }> = [];
-
-  if (demoEnabled) {
-    const ROLE_PRIORITY: Record<string, number> = {
-      FACULTY_ADVISOR: 1,
-      SPORTS_SECRETARY: 2,
-      SUPER_ADMIN: 3,
-      CLUB_SECRETARY: 4,
-      CLUB_COORDINATOR: 5,
-      MATCH_SCORER: 6,
-      AUCTION_OPERATOR: 7,
-      AUCTIONEER: 8,
-      CAPTAIN: 9,
-      EQUIPMENT_STAFF: 10,
-      TOURNAMENT_MANAGER: 11,
-      CLUB_MEMBER: 12,
-      STUDENT: 99,
-    };
-    const allUsers = await db.select().from(users).orderBy(asc(users.id));
-    const allRoles = await db
-      .select()
-      .from(userRoles)
-      .where(eq(userRoles.active, true));
-    demoPersonas = allUsers.map((u) => ({
-      id: u.id,
-      name: u.name,
-      email: u.email,
-      batch: u.batch,
-      roles: Array.from(
-        new Set(
-          allRoles
-            .filter((r) => r.userId === u.id)
-            .sort((a, b) => (ROLE_PRIORITY[a.roleCode] ?? 50) - (ROLE_PRIORITY[b.roleCode] ?? 50))
-            .map((r) => r.roleCode)
-        )
-      ),
-    }));
-  }
+  const demoPersonas = demoEnabled ? await getCachedDemoPersonas() : [];
 
   res.json({
     user: req.actor,

@@ -33,57 +33,86 @@ import {
 
 const router = Router();
 
+const CLUBS_LIST_CACHE_TTL_MS = 3_000;
+type ClubsListPayload = {
+  outdoorClubs: Array<Record<string, unknown>>;
+  indoorClubs: Array<Record<string, unknown>>;
+  clubs: Array<Record<string, unknown>>;
+};
+let clubsListCache: { expiresAtMs: number; data: ClubsListPayload } | null = null;
+let inFlightClubsListPromise: Promise<ClubsListPayload> | null = null;
+
+export function invalidateClubsListCache(): void {
+  clubsListCache = null;
+}
+
 router.get("/", async (_req, res) => {
+  const now = Date.now();
+  if (clubsListCache && now < clubsListCache.expiresAtMs) {
+    res.json(clubsListCache.data);
+    return;
+  }
 
-  const cutoffDate = new Date(Date.now() - 3600 * 1000);
-  const [clubRows, memberCounts, upcomingCounts] = await Promise.all([
-    db
-      .select({
-        id: sportsClubs.id,
-        slug: sportsClubs.slug,
-        name: sportsClubs.name,
-        tagline: sportsClubs.tagline,
-        bannerUrl: sportsClubs.bannerUrl,
-        practiceSchedule: sportsClubs.practiceSchedule,
-        inductionOpen: sportsClubs.inductionOpen,
-        sportName: sports.name,
-        category: sports.category,
-        displayOrder: sports.displayOrder,
-      })
-      .from(sportsClubs)
-      .innerJoin(sports, eq(sportsClubs.sportId, sports.id))
-      .orderBy(asc(sports.displayOrder)),
-    db
-      .select({
-        clubId: clubMemberships.clubId,
-        count: sql<number>`count(*)::int`,
-      })
-      .from(clubMemberships)
-      .where(eq(clubMemberships.status, "INDUCTED"))
-      .groupBy(clubMemberships.clubId),
-    db
-      .select({
-        clubId: clubActivities.clubId,
-        count: sql<number>`count(*)::int`,
-      })
-      .from(clubActivities)
-      .where(gte(clubActivities.scheduledAt, cutoffDate))
-      .groupBy(clubActivities.clubId),
-  ]);
+  if (!inFlightClubsListPromise) {
+    inFlightClubsListPromise = (async () => {
+      const cutoffDate = new Date(Date.now() - 3600 * 1000);
+      const [clubRows, memberCounts, upcomingCounts] = await Promise.all([
+        db
+          .select({
+            id: sportsClubs.id,
+            slug: sportsClubs.slug,
+            name: sportsClubs.name,
+            tagline: sportsClubs.tagline,
+            bannerUrl: sportsClubs.bannerUrl,
+            practiceSchedule: sportsClubs.practiceSchedule,
+            inductionOpen: sportsClubs.inductionOpen,
+            sportName: sports.name,
+            category: sports.category,
+            displayOrder: sports.displayOrder,
+          })
+          .from(sportsClubs)
+          .innerJoin(sports, eq(sportsClubs.sportId, sports.id))
+          .orderBy(asc(sports.displayOrder)),
+        db
+          .select({
+            clubId: clubMemberships.clubId,
+            count: sql<number>`count(*)::int`,
+          })
+          .from(clubMemberships)
+          .where(eq(clubMemberships.status, "INDUCTED"))
+          .groupBy(clubMemberships.clubId),
+        db
+          .select({
+            clubId: clubActivities.clubId,
+            count: sql<number>`count(*)::int`,
+          })
+          .from(clubActivities)
+          .where(gte(clubActivities.scheduledAt, cutoffDate))
+          .groupBy(clubActivities.clubId),
+      ]);
 
-  const inductedMap = new Map(memberCounts.map((m) => [m.clubId, m.count]));
-  const upcomingMap = new Map(upcomingCounts.map((a) => [a.clubId, a.count]));
-  const enriched = clubRows.map((c) => ({
-    ...c,
-    inductedCount: inductedMap.get(c.id) ?? 0,
-    upcomingActivitiesCount: upcomingMap.get(c.id) ?? 0,
-  }));
+      const inductedMap = new Map(memberCounts.map((m) => [m.clubId, m.count]));
+      const upcomingMap = new Map(upcomingCounts.map((a) => [a.clubId, a.count]));
+      const enriched = clubRows.map((c) => ({
+        ...c,
+        inductedCount: inductedMap.get(c.id) ?? 0,
+        upcomingActivitiesCount: upcomingMap.get(c.id) ?? 0,
+      }));
 
-  res.json({
-    outdoorClubs: enriched.filter((c) => c.category === "OUTDOOR_TEAM"),
-    indoorClubs: enriched.filter((c) => c.category === "INDOOR"),
-    clubs: enriched,
-  });
+      const payload: ClubsListPayload = {
+        outdoorClubs: enriched.filter((c) => c.category === "OUTDOOR_TEAM"),
+        indoorClubs: enriched.filter((c) => c.category === "INDOOR"),
+        clubs: enriched,
+      };
+      clubsListCache = { expiresAtMs: Date.now() + CLUBS_LIST_CACHE_TTL_MS, data: payload };
+      return payload;
+    })().finally(() => {
+      inFlightClubsListPromise = null;
+    });
+  }
+
+  const payload = await inFlightClubsListPromise;
+  res.json(payload);
 });
 
 router.get("/:slug", async (req, res) => {
@@ -623,6 +652,7 @@ router.post("/:slug/toggle-induction", requireAuth, async (req, res) => {
     .set({ inductionOpen: parsed.data.inductionOpen })
     .where(eq(sportsClubs.id, club.id))
     .returning();
+  invalidateClubsListCache();
   res.json({ club: updated });
 });
 
@@ -942,6 +972,7 @@ async function handleInductionDecision(req: Request, res: Response) {
   if (target.userId) {
     if (parsed.data.decision === "INDUCTED") {
       invalidateActorCache(target.userId);
+      invalidateClubsListCache();
     }
     broadcastSse("NOTIFICATION", { clubSlug: club.slug }, [target.userId]);
   }
@@ -1192,6 +1223,7 @@ router.delete("/:slug/members/:membershipId", requireAuth, async (req, res) => {
     );
   });
 
+  invalidateClubsListCache();
   if (target.userId) {
     invalidateActorCache(target.userId);
     broadcastSse("NOTIFICATION", { clubSlug: club.slug }, [target.userId]);
