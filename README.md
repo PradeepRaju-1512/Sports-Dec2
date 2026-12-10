@@ -1,4 +1,4 @@
-# IIIT Tiruchirappalli — Official Sports & Prothymos Management Platform
+# A SPORTS WEBSITE MADE FOR IIITT
 
 An institutional, real-time sports management, multi-sport event-sourced live scoring, Prothymos franchise auction, club governance, and permanent athletic archive platform built for **Indian Institute of Information Technology Tiruchirappalli (IIITT)**.
 
