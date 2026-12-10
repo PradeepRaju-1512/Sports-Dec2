@@ -3,6 +3,15 @@ import { Shield, Trash2, UserCheck, UserPlus } from "lucide-react";
 import { useApp } from "../context/AppContext.tsx";
 import { apiFetch, formatIST } from "../lib/api.ts";
 import { UrgentBannerEditor } from "../components/UrgentBannerEditor.tsx";
+import { Modal } from "../components/Modal.tsx";
+
+function nextAcademicYearTerm(term: string): string {
+  const m = term.trim().toUpperCase().match(/^AY_(\d{4})_(\d{2})$/);
+  if (!m) return term;
+  const startYear = Number(m[1]) + 1;
+  const endShort = String((startYear + 1) % 100).padStart(2, "0");
+  return `AY_${startYear}_${endShort}`;
+}
 
 interface StudentEntry {
   userId: number;
@@ -61,7 +70,8 @@ export function RolesPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [revokingId, setRevokingId] = useState<number | null>(null);
-  const [rolloverTerm, setRolloverTerm] = useState("EVEN_2027");
+  const [rolloverTerm, setRolloverTerm] = useState("AY_2027_28");
+  const [showRolloverConfirm, setShowRolloverConfirm] = useState(false);
   const [rolloverBusy, setRolloverBusy] = useState(false);
   const [rolloverResult, setRolloverResult] = useState<{
     term: string;
@@ -225,8 +235,13 @@ export function RolesPage() {
     }
   };
 
-  const handleSemesterRollover = async (e: React.FormEvent) => {
+  const handleOpenRolloverConfirm = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!rolloverTerm.trim() || rolloverBusy) return;
+    setShowRolloverConfirm(true);
+  };
+
+  const handleConfirmYearRollover = async () => {
     if (!rolloverTerm.trim() || rolloverBusy) return;
     setRolloverBusy(true);
     try {
@@ -240,10 +255,12 @@ export function RolesPage() {
         body: JSON.stringify({ term: rolloverTerm.trim() }),
       });
       setRolloverResult(res);
-      await loadData();
+      setShowRolloverConfirm(false);
+      setRolloverTerm((prev) => nextAcademicYearTerm(prev));
+      await Promise.all([loadData(), refreshAll()]);
       notifyToast(
         "success",
-        `Term ${res.term} rollover complete: ${res.advancedCount} advanced, ${res.graduatedCount} graduated.`
+        `Academic year ${res.term} rollover complete: ${res.advancedCount} advanced, ${res.graduatedCount} graduated.`
       );
     } catch (err) {
       notifyToast("error", (err as Error).message);
@@ -512,21 +529,21 @@ export function RolesPage() {
 
               {hasGlobalSportsAuthority && (
                 <form
-                  onSubmit={handleSemesterRollover}
+                  onSubmit={handleOpenRolloverConfirm}
                   className="rdr-panel rounded-lg p-5 space-y-3 border border-white/15 text-xs"
                 >
                   <h2 className="font-editorial text-2xl text-[#F5F2EB]">
-                    Controlled Semester Rollover (IIITT)
+                    Controlled Academic Year Rollover (IIITT)
                   </h2>
                   <p className="text-[#8B8680]">
-                    Idempotent per academic term. Advances active students by +1 semester, caps at B.Tech Sem 8 / M.Tech Sem 4 (marking Graduated), and skips Faculty/Staff/Admin.
+                    Idempotent per academic year label. Advances active B.Tech (1ST → 2ND → 3RD → 4TH) and M.Tech (1ST → 2ND Year) students by +1 year, graduates final-year batches to read-only Alumni Guest access, and skips Faculty/Staff/Admin.
                   </p>
                   <div className="flex gap-2">
                     <input
                       required
                       value={rolloverTerm}
                       onChange={(e) => setRolloverTerm(e.target.value)}
-                      placeholder="e.g., EVEN_2027"
+                      placeholder="e.g., AY_2027_28"
                       className="flex-1 bg-[#08080A] border border-white/15 rounded px-3 py-2 font-mono uppercase"
                     />
                     <button
@@ -534,15 +551,71 @@ export function RolesPage() {
                       disabled={rolloverBusy}
                       className="px-4 py-2 rounded bg-[#B91C1C] hover:bg-[#DC2626] disabled:opacity-50 font-bold uppercase text-[#F5F2EB]"
                     >
-                      {rolloverBusy ? "Rolling..." : "Run Rollover"}
+                      {rolloverBusy ? "Rolling..." : "Run Year Rollover"}
                     </button>
                   </div>
                   {rolloverResult && (
                     <div className="p-2.5 rounded bg-[#08080A] border border-[#10B981]/40 text-[#10B981] font-mono tabular-nums">
-                      Term {rolloverResult.term}: {rolloverResult.advancedCount} advanced ·{" "}
+                      Year {rolloverResult.term}: {rolloverResult.advancedCount} advanced ·{" "}
                       {rolloverResult.graduatedCount} graduated · {rolloverResult.skippedCount} skipped
                     </div>
                   )}
+
+                  <Modal
+                    open={showRolloverConfirm}
+                    onClose={() => !rolloverBusy && setShowRolloverConfirm(false)}
+                    title="Confirm Academic Year Rollover"
+                    variant="crimson"
+                    maxWidthClass="max-w-lg"
+                  >
+                    <div className="space-y-4 text-xs">
+                      <div className="p-3 rounded bg-[#B91C1C]/10 border border-[#B91C1C]/40">
+                        <div className="text-[11px] uppercase tracking-wider text-[#D97706] font-semibold">
+                          Target Academic Year
+                        </div>
+                        <div className="font-mono text-base font-bold text-[#F5F2EB] mt-0.5">
+                          {rolloverTerm.trim().toUpperCase()}
+                        </div>
+                      </div>
+                      <ul className="space-y-2 text-[#D6CFC2] list-disc pl-4">
+                        <li>
+                          Every active <span className="font-semibold text-[#F5F2EB]">1ST</span>,{" "}
+                          <span className="font-semibold text-[#F5F2EB]">2ND</span>, and{" "}
+                          <span className="font-semibold text-[#F5F2EB]">3RD</span> year B.Tech student advances by{" "}
+                          <span className="font-semibold text-[#F5F2EB]">+1 year</span> (1ST → 2ND → 3RD → 4TH), and{" "}
+                          <span className="font-semibold text-[#F5F2EB]">1ST</span> year M.Tech advances to{" "}
+                          <span className="font-semibold text-[#F5F2EB]">2ND</span> year M.Tech.
+                        </li>
+                        <li>
+                          All <span className="font-semibold text-[#F5F2EB]">4TH</span> year B.Tech and{" "}
+                          <span className="font-semibold text-[#F5F2EB]">2ND</span> year M.Tech students will be marked{" "}
+                          <span className="font-semibold text-[#FCA5A5]">Graduated (Alumni)</span>, stripped of active student roles, and converted to{" "}
+                          <span className="font-semibold text-[#FCA5A5]">read-only Public Guest</span> access.
+                        </li>
+                        <li>
+                          This action is idempotent per academic year label and cannot be undone automatically.
+                        </li>
+                      </ul>
+                      <div className="flex justify-end gap-2 pt-2">
+                        <button
+                          type="button"
+                          disabled={rolloverBusy}
+                          onClick={() => setShowRolloverConfirm(false)}
+                          className="px-3.5 py-2 rounded border border-white/15 text-[#D6CFC2] hover:bg-white/5"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={rolloverBusy}
+                          onClick={handleConfirmYearRollover}
+                          className="px-4 py-2 rounded bg-[#B91C1C] hover:bg-[#DC2626] disabled:opacity-50 font-bold uppercase text-[#F5F2EB]"
+                        >
+                          {rolloverBusy ? "Running..." : "Confirm & Run Year Rollover"}
+                        </button>
+                      </div>
+                    </div>
+                  </Modal>
                 </form>
               )}
 

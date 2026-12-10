@@ -1431,7 +1431,7 @@ export function TournamentPage() {
       {/* Captain Team Submission Modal */}
       {showTeamModal && (
         <div className="fixed inset-0 z-[80] bg-black/80 flex items-center justify-center p-4">
-          <div className="rdr-panel rdr-border-crimson rounded-lg max-w-lg w-full p-5 space-y-4">
+          <div className="rdr-panel rdr-border-crimson rounded-lg max-w-lg w-full max-h-[90vh] overflow-y-auto p-4 sm:p-5 space-y-4">
             <h3 className="font-editorial text-2xl">
               {editingTeamId
                 ? `Edit ${selectedSport?.name} Roster`
@@ -1610,7 +1610,7 @@ export function TournamentPage() {
       {/* Schedule / Edit Match Modal */}
       {showMatchModal && (
         <div className="fixed inset-0 z-[80] bg-black/80 flex items-center justify-center p-4">
-          <div className="rdr-panel rdr-border-crimson rounded-lg max-w-md w-full p-5 space-y-4">
+          <div className="rdr-panel rdr-border-crimson rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto p-4 sm:p-5 space-y-4">
             <h3 className="font-editorial text-2xl flex items-center gap-2">
               <Shield className="w-5 h-5 text-[#D97706]" />{" "}
               {editingMatch ? `Edit ${selectedSport?.name} Match` : `Schedule ${selectedSport?.name} Match`}
@@ -1928,7 +1928,7 @@ export function TournamentPage() {
       {/* Confirm Delete Match Modal */}
       {confirmDeleteMatch && (
         <div className="fixed inset-0 z-[85] bg-black/80 flex items-center justify-center p-4">
-          <div className="rdr-panel rdr-border-crimson rounded-lg max-w-md w-full p-5 space-y-4">
+          <div className="rdr-panel rdr-border-crimson rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto p-4 sm:p-5 space-y-4">
             <h3 className="font-editorial text-2xl text-[#F5F2EB]">Delete Scheduled Match</h3>
             <p className="text-xs text-[#D6CFC2]">
               Remove{" "}

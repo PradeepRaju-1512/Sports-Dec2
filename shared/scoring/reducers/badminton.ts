@@ -321,6 +321,9 @@ export function reduceBadminton(
     periodLabel: `Game ${currentGame.gameNumber} of ${bestOfGames}`,
     clock: { running: false, anchorEpochMs: null, accumulatedMs: 0 },
     suggestedWinnerSide,
+    isMatchDecided:
+      explicitWinner !== null ||
+      (!pendingEndGameConfirm && (gamesWonA >= setsNeeded || gamesWonB >= setsNeeded)),
     activeEventCount: active.length,
     detail: detail as unknown as Record<string, unknown>,
   };

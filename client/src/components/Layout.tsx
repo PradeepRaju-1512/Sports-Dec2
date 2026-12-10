@@ -100,12 +100,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
     };
   }, [archiveOpen, auctionMenuOpen, notifOpen, accountMenuOpen]);
 
-  // Onboarding state (fixed college = IIITT, collects Year/Batch, Branch, Semester)
+  // Onboarding state (fixed college = IIITT, collects Year/Batch, Branch, Gender)
   const [onbName, setOnbName] = useState(user?.name ?? "");
   const [onbRoll, setOnbRoll] = useState(user?.rollNumber ?? "");
   const [onbBatch, setOnbBatch] = useState<"1ST" | "2ND" | "3RD" | "4TH" | "MTECH">("1ST");
   const [onbBranch, setOnbBranch] = useState("CSE");
-  const [onbSemester, setOnbSemester] = useState(1);
   const [onbGender, setOnbGender] = useState<"BOYS" | "GIRLS">("BOYS");
   const [onbHostel, setOnbHostel] = useState("");
 
@@ -154,7 +153,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
           rollNumber: onbRoll || user?.rollNumber,
           batch: onbBatch,
           branch: onbBranch,
-          currentSemester: Number(onbSemester) || 1,
           gender: onbGender,
           hostel: onbHostel || null,
         }),
@@ -185,7 +183,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     }`;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--ink-primary)] pb-16 lg:pb-0">
+    <div className="min-h-screen flex flex-col overflow-x-clip bg-[var(--bg-canvas)] text-[var(--ink-primary)] pb-16 lg:pb-0">
       {/* 1. Conditional Ultra-Short Top Alert Banner (<= 5 words) */}
       {bootstrap?.urgentBanner &&
         bootstrap.urgentBanner.title.trim().split(/\s+/).filter(Boolean).length <= 5 && (
@@ -433,7 +431,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               </button>
 
               {notifOpen && (
-                <div className="theme-popover absolute right-0 top-full mt-2 w-80 sm:w-96 bg-[var(--bg-panel)] border border-[var(--border-rule)] text-[var(--ink-primary)] p-3 z-50 shadow-2xl rounded-lg">
+                <div className="theme-popover fixed inset-x-3 top-14 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 w-auto sm:w-96 max-w-[calc(100vw-1.5rem)] bg-[var(--bg-panel)] border border-[var(--border-rule)] text-[var(--ink-primary)] p-3 z-50 shadow-2xl rounded-lg">
                   <div className="flex items-center justify-between pb-2 mb-2 border-b border-[var(--border-rule)]">
                     <span className="text-xs font-bold uppercase tracking-wider text-[var(--ink-primary)]">Notifications</span>
                     {user && (
@@ -499,6 +497,18 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <ThemeMenu compact />
             {user ? (
               <div className="flex items-center gap-1.5">
+                {user.isGraduated && (
+                  <span
+                    title="Graduated Alumni — Read-Only Public Guest Access"
+                    className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded border text-[10px] font-bold uppercase tracking-wider ${
+                      theme === "light"
+                        ? "bg-[#FEF3C7] border-[#F59E0B]/40 text-[#92400E]"
+                        : "bg-[#D97706]/15 border-[#D97706]/40 text-[#FBBF24]"
+                    }`}
+                  >
+                    ALUMNI • READ-ONLY GUEST
+                  </span>
+                )}
                 {user.playerProfileId && (
                   <Link
                     to={`/players/${user.playerProfileId}`}
@@ -541,7 +551,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     <ChevronDown className="w-2.5 h-2.5" />
                   </button>
                   {accountMenuOpen && (
-                    <div className="theme-popover absolute right-0 top-full mt-2 w-48 bg-[var(--bg-panel)] border border-[var(--border-rule)] text-[var(--ink-primary)] py-1 z-50 shadow-2xl rounded-lg">
+                    <div className="theme-popover fixed right-3 top-14 sm:absolute sm:right-0 sm:top-full sm:mt-2 w-48 max-w-[calc(100vw-1.5rem)] bg-[var(--bg-panel)] border border-[var(--border-rule)] text-[var(--ink-primary)] py-1 z-50 shadow-2xl rounded-lg">
                       <button
                         type="button"
                         onClick={() => {
@@ -742,7 +752,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           aria-labelledby="onboarding-modal-title"
           className="fixed inset-0 z-[85] bg-black/85 flex items-center justify-center p-4"
         >
-          <div className="rdr-panel rdr-border-crimson max-w-md w-full p-6 space-y-4">
+          <div className="rdr-panel rdr-border-crimson rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 space-y-4">
             <h2
               id="onboarding-modal-title"
               className="text-lg font-bold uppercase tracking-wider text-[#D97706]"
@@ -779,16 +789,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   />
                 </div>
                 <div>
-                  <label className="text-xs text-[#D6CFC2] block mb-1">Batch / Year</label>
+                  <label className="text-xs text-[#D6CFC2] block mb-1">Year / Batch</label>
                   <select
                     value={onbBatch}
-                    onChange={(e) => {
-                      const nextB = e.target.value as typeof onbBatch;
-                      setOnbBatch(nextB);
-                      const defaultSem =
-                        nextB === "1ST" ? 1 : nextB === "2ND" ? 3 : nextB === "3RD" ? 5 : nextB === "4TH" ? 7 : 1;
-                      setOnbSemester(defaultSem);
-                    }}
+                    onChange={(e) => setOnbBatch(e.target.value as typeof onbBatch)}
                     className="w-full bg-[#0D0D0F] border border-white/15 px-3 py-2 text-sm"
                   >
                     <option value="1ST">1st Year (B.Tech)</option>
@@ -799,7 +803,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   </select>
                 </div>
               </div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-xs text-[#D6CFC2] block mb-1">Branch</label>
                   <select
@@ -816,21 +820,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   </select>
                 </div>
                 <div>
-                  <label className="text-xs text-[#D6CFC2] block mb-1">Semester</label>
-                  <select
-                    value={onbSemester}
-                    onChange={(e) => setOnbSemester(Number(e.target.value))}
-                    className="w-full bg-[#0D0D0F] border border-white/15 px-2 py-2 text-xs font-mono"
-                  >
-                    {(onbBatch === "MTECH" ? [1, 2, 3, 4] : [1, 2, 3, 4, 5, 6, 7, 8]).map((sem) => (
-                      <option key={sem} value={sem}>
-                        Sem {sem}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="text-xs text-[#D6CFC2] block mb-1">Track</label>
+                  <label className="text-xs text-[#D6CFC2] block mb-1">Gender / Track</label>
                   <select
                     value={onbGender}
                     onChange={(e) => setOnbGender(e.target.value as typeof onbGender)}

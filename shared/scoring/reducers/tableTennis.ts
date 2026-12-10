@@ -341,6 +341,9 @@ export function reduceTableTennis(
     periodLabel: `Game ${currentGame.gameNumber} of ${bestOfGames}`,
     clock: { running: false, anchorEpochMs: null, accumulatedMs: 0 },
     suggestedWinnerSide,
+    isMatchDecided:
+      disqualifiedSide !== null ||
+      (!pendingEndGameConfirm && (gamesWonA >= gamesNeeded || gamesWonB >= gamesNeeded)),
     activeEventCount: active.length,
     detail: detail as unknown as Record<string, unknown>,
   };

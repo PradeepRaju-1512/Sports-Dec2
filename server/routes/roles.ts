@@ -17,6 +17,7 @@ import {
   users,
 } from "../db/schema.ts";
 import { invalidateActorCache, requireAuth } from "../middleware/auth.ts";
+import { invalidateBootstrapCache } from "./bootstrap.ts";
 import { hasGlobalSportsAuthority, isFacultyAdvisor } from "../middleware/rbac.ts";
 import { recordAuditLog } from "../lib/audit.ts";
 import { broadcastSse } from "../lib/sse.ts";
@@ -874,7 +875,8 @@ router.post("/semester-rollover", requireAuth, async (req, res) => {
           eq(users.isGraduated, false),
           or(isNull(users.lastIncrementedTerm), ne(users.lastIncrementedTerm, term))
         )
-      );
+      )
+      .for("update");
     let advancedCount = 0;
     let graduatedCount = 0;
     let skippedCount = 0;
@@ -909,6 +911,9 @@ router.post("/semester-rollover", requireAuth, async (req, res) => {
           batch: outcome.nextBatch,
           isGraduated: outcome.isGraduated,
           lastIncrementedTerm: outcome.lastIncrementedTerm,
+          ...(outcome.action === "GRADUATE"
+            ? { sessionVersion: sql`${users.sessionVersion} + 1` }
+            : {}),
         })
         .where(eq(users.id, u.id));
 
@@ -923,6 +928,10 @@ router.post("/semester-rollover", requireAuth, async (req, res) => {
         .where(eq(playerProfiles.userId, u.id));
 
       if (outcome.action === "GRADUATE") {
+        await tx
+          .update(userRoles)
+          .set({ active: false })
+          .where(and(eq(userRoles.userId, u.id), eq(userRoles.active, true)));
         graduatedCount += 1;
       } else {
         advancedCount += 1;
@@ -940,6 +949,7 @@ router.post("/semester-rollover", requireAuth, async (req, res) => {
   });
 
   invalidateActorCache();
+  invalidateBootstrapCache();
   res.json({ ok: true, ...summary });
 });
 

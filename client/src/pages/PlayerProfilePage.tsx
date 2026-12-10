@@ -4,6 +4,19 @@ import { QRCodeSVG } from "qrcode.react";
 import { Award, Edit3, Lock, ShieldCheck, Trophy } from "lucide-react";
 import { useApp } from "../context/AppContext.tsx";
 import { apiFetch } from "../lib/api.ts";
+import { Modal } from "../components/Modal.tsx";
+
+function formatBatchLabel(profile: {
+  batch: string;
+  currentSemester?: number;
+  isGraduated?: boolean;
+}): string {
+  if (profile.isGraduated || profile.batch === "ALUMNI") return "ALUMNI";
+  if (profile.batch === "MTECH") {
+    return (profile.currentSemester ?? 1) >= 3 ? "M.Tech 2nd Year" : "M.Tech 1st Year";
+  }
+  return profile.batch;
+}
 
 interface PlayerProfileData {
   profile: {
@@ -63,12 +76,19 @@ interface PlayerProfileData {
 
 export function PlayerProfilePage() {
   const { id } = useParams<{ id: string }>();
-  const { user, notifyToast } = useApp();
+  const { user, hasGlobalSportsAuthority, notifyToast, refreshAll } = useApp();
   const [data, setData] = useState<PlayerProfileData | null>(null);
   const [editing, setEditing] = useState(false);
   const [bio, setBio] = useState("");
   const [branch, setBranch] = useState("");
   const [visibility, setVisibility] = useState<"PUBLIC" | "IIITT_ONLY" | "PRIVATE">("PUBLIC");
+
+  const [acadOpen, setAcadOpen] = useState(false);
+  const [acadYearOption, setAcadYearOption] = useState<"1ST" | "2ND" | "3RD" | "4TH" | "MTECH_1ST" | "MTECH_2ND">("1ST");
+  const [acadBranch, setAcadBranch] = useState("CSE");
+  const [acadGender, setAcadGender] = useState<"BOYS" | "GIRLS">("BOYS");
+  const [acadGraduated, setAcadGraduated] = useState(false);
+  const [acadBusy, setAcadBusy] = useState(false);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -78,6 +98,17 @@ export function PlayerProfilePage() {
       setBio(res.profile.bio ?? "");
       setBranch(res.profile.branch ?? "");
       setVisibility(res.profile.visibility);
+      const pBatch = res.profile.batch;
+      if (pBatch === "MTECH") {
+        setAcadYearOption((res.profile.currentSemester ?? 1) >= 3 ? "MTECH_2ND" : "MTECH_1ST");
+      } else if (pBatch === "1ST" || pBatch === "2ND" || pBatch === "3RD" || pBatch === "4TH") {
+        setAcadYearOption(pBatch);
+      } else {
+        setAcadYearOption("4TH");
+      }
+      setAcadBranch(res.profile.branch ?? "CSE");
+      setAcadGender(res.profile.gender === "GIRLS" ? "GIRLS" : "BOYS");
+      setAcadGraduated(Boolean(res.profile.isGraduated));
     } catch (err) {
       notifyToast("error", (err as Error).message);
     }
@@ -101,6 +132,41 @@ export function PlayerProfilePage() {
       notifyToast("success", "Sports profile updated.");
     } catch (err) {
       notifyToast("error", (err as Error).message);
+    }
+  };
+
+  const handleAcademicOverride = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!id || acadBusy) return;
+    setAcadBusy(true);
+    try {
+      const isMtech = acadYearOption === "MTECH_1ST" || acadYearOption === "MTECH_2ND";
+      const batch = isMtech ? "MTECH" : acadYearOption;
+      const programType = isMtech ? "MTECH" : "BTECH";
+      const currentSemester =
+        acadYearOption === "MTECH_1ST"
+          ? 1
+          : acadYearOption === "MTECH_2ND"
+          ? 3
+          : undefined;
+      await apiFetch(`/api/players/${id}/academic`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          batch,
+          programType,
+          ...(currentSemester !== undefined ? { currentSemester } : {}),
+          branch: acadBranch.trim() || null,
+          gender: acadGender,
+          isGraduated: acadGraduated,
+        }),
+      });
+      setAcadOpen(false);
+      await Promise.all([load(), refreshAll()]);
+      notifyToast("success", "Academic status updated.");
+    } catch (err) {
+      notifyToast("error", (err as Error).message);
+    } finally {
+      setAcadBusy(false);
     }
   };
 
@@ -149,8 +215,7 @@ export function PlayerProfilePage() {
               {profile.college ?? "IIITT"}
             </span>
             <span className="px-2 py-0.5 rounded bg-[#B91C1C]/30 border border-[#B91C1C] font-bold">
-              {profile.batch} {profile.branch ? `• ${profile.branch}` : ""}
-              {profile.currentSemester ? ` • Sem ${profile.currentSemester}` : ""}
+              {formatBatchLabel(profile)} {profile.branch ? `• ${profile.branch}` : ""}
             </span>
             {profile.isGraduated && (
               <span className="px-2 py-0.5 rounded bg-[#D97706]/20 border border-[#D97706]/50 text-[#F59E0B] font-bold uppercase text-[10px]">
@@ -217,8 +282,90 @@ export function PlayerProfilePage() {
               <Edit3 className="w-3.5 h-3.5 text-[#D97706]" /> Edit Profile
             </button>
           )}
+          {hasGlobalSportsAuthority && (
+            <button
+              type="button"
+              onClick={() => setAcadOpen(true)}
+              className="px-3 py-2 rounded bg-[#141418] border border-white/15 hover:border-[#D97706] text-xs font-semibold"
+            >
+              Academic Override
+            </button>
+          )}
         </div>
       </div>
+
+      <Modal
+        open={acadOpen}
+        onClose={() => !acadBusy && setAcadOpen(false)}
+        title="Academic Status Override"
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleAcademicOverride} className="space-y-3 text-xs">
+          <div>
+            <label className="text-[#D6CFC2] block mb-1">Year / Program</label>
+            <select
+              value={acadYearOption}
+              onChange={(e) => setAcadYearOption(e.target.value as typeof acadYearOption)}
+              className="w-full bg-[#08080A] border border-white/15 rounded px-3 py-2"
+            >
+              <option value="1ST">1ST Year (B.Tech)</option>
+              <option value="2ND">2ND Year (B.Tech)</option>
+              <option value="3RD">3RD Year (B.Tech)</option>
+              <option value="4TH">4TH Year (B.Tech)</option>
+              <option value="MTECH_1ST">M.Tech 1st Year</option>
+              <option value="MTECH_2ND">M.Tech 2nd Year</option>
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="text-[#D6CFC2] block mb-1">Branch</label>
+              <input
+                value={acadBranch}
+                onChange={(e) => setAcadBranch(e.target.value)}
+                placeholder="CSE / ECE / ME"
+                className="w-full bg-[#08080A] border border-white/15 rounded px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="text-[#D6CFC2] block mb-1">Gender / Track</label>
+              <select
+                value={acadGender}
+                onChange={(e) => setAcadGender(e.target.value as "BOYS" | "GIRLS")}
+                className="w-full bg-[#08080A] border border-white/15 rounded px-3 py-2"
+              >
+                <option value="BOYS">Boys</option>
+                <option value="GIRLS">Girls</option>
+              </select>
+            </div>
+          </div>
+          <label className="flex items-center gap-2 pt-1 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={acadGraduated}
+              onChange={(e) => setAcadGraduated(e.target.checked)}
+              className="w-4 h-4 accent-[#B91C1C]"
+            />
+            <span className="text-[#D6CFC2]">Mark Graduated (Alumni — Read-Only Guest)</span>
+          </label>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              disabled={acadBusy}
+              onClick={() => setAcadOpen(false)}
+              className="px-3 py-2 rounded border border-white/15 text-[#D6CFC2]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={acadBusy}
+              className="px-4 py-2 rounded bg-[#B91C1C] hover:bg-[#DC2626] disabled:opacity-50 font-bold uppercase text-[#F5F2EB]"
+            >
+              {acadBusy ? "Saving..." : "Save Override"}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       {editing && isOwner && (
         <form onSubmit={handleSave} className="rdr-panel rounded-lg p-5 space-y-3">

@@ -1154,7 +1154,7 @@ export function AuctionPage() {
                 <div className="font-bold uppercase text-[#D97706]">
                   {editFranchise ? `Edit ${editFranchise.name}` : `Add ${activeSport?.name} Franchise`}
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <input
                     required
                     placeholder="Franchise Name"
@@ -1191,7 +1191,7 @@ export function AuctionPage() {
                     />
                   </div>
                 </div>
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <div>
                     <label className="text-[10px] text-[#8B8680] block mb-1">Min Sq</label>
                     <input type="number" value={fMinSquad} onChange={(e) => setFMinSquad(Number(e.target.value))} className="w-full bg-[#141418] border border-white/15 rounded px-2 py-1 font-mono" />
@@ -1843,7 +1843,7 @@ export function AuctionPage() {
                     Recorded so organizers can switch between Combined and Separate Boys/Girls pools if needed.
                   </p>
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <input
                     required
                     value={regTeamName}
@@ -2236,7 +2236,7 @@ export function AuctionPage() {
               />
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div>
               <label className="text-[#D6CFC2] block mb-1">Tier</label>
               <select value={epTier} onChange={(e) => setEpTier(e.target.value as typeof epTier)} className="w-full bg-[#08080A] border border-white/15 rounded px-2 py-2">

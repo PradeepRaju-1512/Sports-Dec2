@@ -160,6 +160,9 @@ export function reduceFootball(
     periodLabel: `${period}${addedText}`,
     clock: resolveClockState(active, config),
     suggestedWinnerSide,
+    isMatchDecided:
+      period === "FT" ||
+      (period === "PEN" && (suggestedWinnerSide === "A" || suggestedWinnerSide === "B")),
     activeEventCount: active.length,
     detail: {
       goalsA,
@@ -307,32 +310,103 @@ export function reduceCarrom(
   const active = events.filter((e) => !e.voided).sort((a, b) => a.seq - b.seq);
   let pointsA = 0;
   let pointsB = 0;
-  const boards: Array<{ boardNumber: number; winner: Side; points: number; queenCovered: boolean }> = [];
+  let firstWhiteSide: Side = "A";
+  let sideAIds: number[] = [];
+  let sideBIds: number[] = [];
+
+  const boards: Array<{
+    boardNumber: number;
+    winner: Side;
+    coins: number;
+    points: number;
+    queenCovered: boolean;
+    effectiveQueenBonus: number;
+    queenIgnoredAt22: boolean;
+    whiteSide: Side;
+  }> = [];
+  const fouls: Array<{
+    boardNumber: number;
+    side: Side;
+    foulType: string;
+    pointsDeducted: number;
+  }> = [];
 
   for (const ev of active) {
-    const p = ev.payloadJson;
-    if (ev.eventType === "BOARD_RESULT") {
+    const p = ev.payloadJson ?? {};
+    if (ev.eventType === "SET_TOSS") {
+      if (p.whiteSide === "A" || p.whiteSide === "B") {
+        firstWhiteSide = p.whiteSide;
+      }
+    } else if (ev.eventType === "SET_PLAYERS") {
+      if (Array.isArray(p.sideAIds)) {
+        sideAIds = p.sideAIds.map(Number).filter((n) => Number.isFinite(n) && n > 0);
+      }
+      if (Array.isArray(p.sideBIds)) {
+        sideBIds = p.sideBIds.map(Number).filter((n) => Number.isFinite(n) && n > 0);
+      }
+    } else if (ev.eventType === "BOARD_RESULT") {
       const winner = (p.side as Side) ?? "A";
-      const pts = Number(p.points ?? 1);
+      const coins = Math.max(0, Math.min(9, Number(p.points ?? 1)));
       const queenCovered = Boolean(p.queenCovered);
-      const total = pts + (queenCovered ? 3 : 0);
+      const scoreBefore = winner === "A" ? pointsA : pointsB;
+      const queenIgnoredAt22 = queenCovered && scoreBefore >= 22;
+      const effectiveQueenBonus = queenCovered && scoreBefore < 22 ? 3 : 0;
+      const total = coins + effectiveQueenBonus;
+      const boardNumber = boards.length + 1;
+      const whiteSide: Side =
+        boardNumber % 2 === 1 ? firstWhiteSide : firstWhiteSide === "A" ? "B" : "A";
+
       if (winner === "A") pointsA += total;
       else pointsB += total;
+
       boards.push({
-        boardNumber: boards.length + 1,
+        boardNumber,
         winner,
+        coins,
         points: total,
         queenCovered,
+        effectiveQueenBonus,
+        queenIgnoredAt22,
+        whiteSide,
       });
     } else if (ev.eventType === "FOUL") {
       const side = (p.side as Side) ?? "A";
-      if (side === "A") pointsA = Math.max(0, pointsA - 1);
-      else pointsB = Math.max(0, pointsB - 1);
+      const deductPoint = Boolean(p.deductPoint);
+      if (deductPoint) {
+        if (side === "A") pointsA = Math.max(0, pointsA - 1);
+        else pointsB = Math.max(0, pointsB - 1);
+      }
+      fouls.push({
+        boardNumber: boards.length + 1,
+        side,
+        foulType: typeof p.foulType === "string" && p.foulType ? p.foulType : "DUE_COIN",
+        pointsDeducted: deductPoint ? 1 : 0,
+      });
     }
   }
 
   const teamAShort = config.teamAShort ?? "PLAYER A";
   const teamBShort = config.teamBShort ?? "PLAYER B";
+  const isTiedAfter8 = boards.length === 8 && pointsA === pointsB;
+  const maxBoards = isTiedAfter8 || boards.length >= 9 ? 9 : 8;
+  const nextBoard = boards.length + 1;
+  const currentWhiteSide: Side =
+    nextBoard % 2 === 1 ? firstWhiteSide : firstWhiteSide === "A" ? "B" : "A";
+
+  const isMatchDecided =
+    pointsA >= 25 ||
+    pointsB >= 25 ||
+    (boards.length >= 8 && pointsA !== pointsB);
+
+  const suggestedWinnerSide: Side | null = isMatchDecided
+    ? pointsA > pointsB
+      ? "A"
+      : "B"
+    : null;
+
+  const periodLabel = isTiedAfter8
+    ? "Tie-Breaker Board 9"
+    : `Board ${Math.min(nextBoard, maxBoards)} of ${maxBoards} • First to 25`;
 
   return {
     sportId: "carrom",
@@ -341,11 +415,23 @@ export function reduceCarrom(
     teamBScoreLabel: String(pointsB),
     teamANumeric: pointsA,
     teamBNumeric: pointsB,
-    periodLabel: `Board ${boards.length + 1}`,
+    periodLabel,
     clock: resolveClockState(active, config),
-    suggestedWinnerSide: pointsA > pointsB ? "A" : pointsB > pointsA ? "B" : null,
+    suggestedWinnerSide,
+    isMatchDecided,
     activeEventCount: active.length,
-    detail: { boards, pointsA, pointsB },
+    detail: {
+      boards,
+      fouls,
+      pointsA,
+      pointsB,
+      firstWhiteSide,
+      currentWhiteSide,
+      maxBoards,
+      isTiedAfter8,
+      sideAIds,
+      sideBIds,
+    },
   };
 }
 

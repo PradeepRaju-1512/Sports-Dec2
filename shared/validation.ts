@@ -186,7 +186,7 @@ export const SPORT_EVENT_TYPE_WHITELIST: Record<string, readonly string[]> = {
     "SANCTION",
     "SUBSTITUTION",
   ],
-  carrom: ["BOARD_RESULT", "FOUL"],
+  carrom: ["SET_TOSS", "SET_PLAYERS", "BOARD_RESULT", "FOUL"],
   chess: [
     "BOARD_INITIALIZED",
     "ARMAGEDDON_SPAWNED",

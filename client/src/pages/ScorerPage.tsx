@@ -165,6 +165,12 @@ export function ScorerPage() {
   const [soBatter2, setSoBatter2] = useState<number>(0);
   const [soBowler, setSoBowler] = useState<number>(0);
   const [chessSan, setChessSan] = useState("e4");
+  const [carromWinnerSide, setCarromWinnerSide] = useState<"A" | "B">("A");
+  const [carromCoinsLeft, setCarromCoinsLeft] = useState<number>(1);
+  const [carromQueenCovered, setCarromQueenCovered] = useState<boolean>(false);
+  const [carromShowPlayers, setCarromShowPlayers] = useState<boolean>(false);
+  const [carromSideAIds, setCarromSideAIds] = useState<number[]>([]);
+  const [carromSideBIds, setCarromSideBIds] = useState<number[]>([]);
   const [showWalkoverModal, setShowWalkoverModal] = useState(false);
   const [walkoverWinnerSide, setWalkoverWinnerSide] = useState<"A" | "B">("A");
   const [walkoverReason, setWalkoverReason] = useState("");
@@ -208,6 +214,9 @@ export function ScorerPage() {
 
   // Cricket derived state helpers
   const isCricket = activeMatch?.sport.slug === "cricket";
+  const isMatchDecided = Boolean(
+    activeMatch?.match.status === "LIVE" && activeMatch?.derived.isMatchDecided
+  );
   const cricDetail = isCricket
     ? (activeMatch.derived.detail as {
         currentInningsIdx?: number;
@@ -443,6 +452,7 @@ export function ScorerPage() {
       handleUndo();
       return;
     }
+    if (isMatchDecided) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (["0", "1", "2", "3", "4", "6"].includes(k)) {
@@ -864,7 +874,8 @@ export function ScorerPage() {
       const nonStrikerName = cricBatRoster.find((p) => p.playerProfileId === nonStrikerId)?.displayName ?? "Non-Striker";
       const bowlerName = cricBowlRoster.find((p) => p.playerProfileId === bowlerId)?.displayName ?? "Bowler";
       const inningsBlocked = Boolean(
-        cricDetail?.innings1Complete ||
+        isMatchDecided ||
+          cricDetail?.innings1Complete ||
           cricDetail?.innings2Complete ||
           cricDetail?.superOverHalf1Complete ||
           cricDetail?.superOverComplete
@@ -891,7 +902,7 @@ export function ScorerPage() {
               </div>
               <button
                 type="button"
-                disabled={busy || !batterId || !nonStrikerId}
+                disabled={busy || isMatchDecided || !batterId || !nonStrikerId}
                 onClick={() => sendEvent("SWAP_STRIKE", {})}
                 title="Swap Strike (S)"
                 className="px-2.5 py-1.5 rounded bg-[#161618] border border-white/15 hover:border-[#D97706] text-[11px] font-semibold flex items-center gap-1 shrink-0"
@@ -1206,17 +1217,17 @@ export function ScorerPage() {
 
     if (sport === "throwball") {
       return (
-        <div className="space-y-3">
+        <fieldset disabled={busy || isMatchDecided} className="space-y-3 disabled:opacity-60">
           <div className="grid grid-cols-2 gap-3">
             <button
-              disabled={busy}
+              disabled={busy || isMatchDecided}
               onClick={() => sendEvent("POINT", { side: "A" })}
               className="py-5 rounded bg-[#B91C1C] hover:bg-[#DC2626] font-editorial text-2xl"
             >
               +1 {activeMatch.teamA.shortCode}
             </button>
             <button
-              disabled={busy}
+              disabled={busy || isMatchDecided}
               onClick={() => sendEvent("POINT", { side: "B" })}
               className="py-5 rounded bg-[#D97706] hover:bg-[#F59E0B] text-[#08080A] font-editorial text-2xl"
             >
@@ -1225,21 +1236,21 @@ export function ScorerPage() {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <button
-              disabled={busy}
+              disabled={busy || isMatchDecided}
               onClick={() => sendEvent("TIMEOUT", { side: "A" })}
               className="py-2 rounded bg-[#161618] border border-white/15 text-xs"
             >
               Timeout {activeMatch.teamA.shortCode}
             </button>
             <button
-              disabled={busy}
+              disabled={busy || isMatchDecided}
               onClick={() => sendEvent("TIMEOUT", { side: "B" })}
               className="py-2 rounded bg-[#161618] border border-white/15 text-xs"
             >
               Timeout {activeMatch.teamB.shortCode}
             </button>
           </div>
-        </div>
+        </fieldset>
       );
     }
 
@@ -1318,7 +1329,7 @@ export function ScorerPage() {
       ];
 
       return (
-        <div className="space-y-4 text-xs">
+        <fieldset disabled={busy || isMatchDecided} className="space-y-4 text-xs disabled:opacity-60">
           {/* ZONE 1: Match Clock & Phase Controls */}
           <div className="p-3 rounded bg-[#0D0D0F] border border-white/10 space-y-2.5">
             <div className="text-[10px] uppercase tracking-wider text-[#D97706] font-bold">
@@ -1407,7 +1418,7 @@ export function ScorerPage() {
                     onChange={(e) => setFbGoalScorerA(Number(e.target.value))}
                     className="bg-[#161618] border border-white/15 rounded px-2 py-1.5"
                   >
-                    <option value={0}>Scorer (Optional)</option>
+                    <option value={0}>Goal Scorer</option>
                     {onFieldA.map((p) => (
                       <option key={p.playerProfileId} value={p.playerProfileId}>
                         {p.displayName}
@@ -1419,7 +1430,7 @@ export function ScorerPage() {
                     onChange={(e) => setFbGoalAssistA(Number(e.target.value))}
                     className="bg-[#161618] border border-white/15 rounded px-2 py-1.5"
                   >
-                    <option value={0}>Assist (Optional)</option>
+                    <option value={0}>Assist</option>
                     {onFieldA.map((p) => (
                       <option key={p.playerProfileId} value={p.playerProfileId}>
                         {p.displayName}
@@ -1464,7 +1475,7 @@ export function ScorerPage() {
                     onChange={(e) => setFbCardPlayerA(Number(e.target.value))}
                     className="bg-[#161618] border border-white/15 rounded px-2 py-1.5"
                   >
-                    <option value={0}>Player (Optional)</option>
+                    <option value={0}>Carded Player</option>
                     {onFieldA.map((p) => (
                       <option key={p.playerProfileId} value={p.playerProfileId}>
                         {p.displayName}
@@ -1547,7 +1558,7 @@ export function ScorerPage() {
                     onChange={(e) => setFbGoalScorerB(Number(e.target.value))}
                     className="bg-[#161618] border border-white/15 rounded px-2 py-1.5"
                   >
-                    <option value={0}>Scorer (Optional)</option>
+                    <option value={0}>Goal Scorer</option>
                     {onFieldB.map((p) => (
                       <option key={p.playerProfileId} value={p.playerProfileId}>
                         {p.displayName}
@@ -1559,7 +1570,7 @@ export function ScorerPage() {
                     onChange={(e) => setFbGoalAssistB(Number(e.target.value))}
                     className="bg-[#161618] border border-white/15 rounded px-2 py-1.5"
                   >
-                    <option value={0}>Assist (Optional)</option>
+                    <option value={0}>Assist</option>
                     {onFieldB.map((p) => (
                       <option key={p.playerProfileId} value={p.playerProfileId}>
                         {p.displayName}
@@ -1604,7 +1615,7 @@ export function ScorerPage() {
                     onChange={(e) => setFbCardPlayerB(Number(e.target.value))}
                     className="bg-[#161618] border border-white/15 rounded px-2 py-1.5"
                   >
-                    <option value={0}>Player (Optional)</option>
+                    <option value={0}>Carded Player</option>
                     {onFieldB.map((p) => (
                       <option key={p.playerProfileId} value={p.playerProfileId}>
                         {p.displayName}
@@ -1705,7 +1716,7 @@ export function ScorerPage() {
                 onChange={(e) => setFbSubOutId(Number(e.target.value))}
                 className="bg-[#161618] border border-white/15 rounded px-2 py-1.5"
               >
-                <option value={0}>Player Off (On-Field)</option>
+                <option value={0}>Player Out</option>
                 {subOnFieldList.map((p) => (
                   <option key={p.playerProfileId} value={p.playerProfileId}>
                     {p.displayName}
@@ -1717,7 +1728,7 @@ export function ScorerPage() {
                 onChange={(e) => setFbSubInId(Number(e.target.value))}
                 className="bg-[#161618] border border-white/15 rounded px-2 py-1.5"
               >
-                <option value={0}>Player On (Bench)</option>
+                <option value={0}>Player In</option>
                 {subBenchList.map((p) => (
                   <option key={p.playerProfileId} value={p.playerProfileId}>
                     {p.displayName}
@@ -1842,7 +1853,7 @@ export function ScorerPage() {
               </div>
             </div>
           )}
-        </div>
+        </fieldset>
       );
     }
 
@@ -1855,15 +1866,241 @@ export function ScorerPage() {
     }
 
     if (sport === "carrom") {
+      const carromDetail = (activeMatch.derived.detail ?? {}) as {
+        pointsA?: number;
+        pointsB?: number;
+        boards?: Array<{ boardNumber: number; winner: "A" | "B"; points: number }>;
+        sideAIds?: number[];
+        sideBIds?: number[];
+      };
+      const winnerPts =
+        carromWinnerSide === "A"
+          ? carromDetail.pointsA ?? activeMatch.derived.teamANumeric
+          : carromDetail.pointsB ?? activeMatch.derived.teamBNumeric;
+      const queenBlockedAt22 = winnerPts >= 22;
+      const effectiveQueenPts = !queenBlockedAt22 && carromQueenCovered ? 3 : 0;
+      const boardTotalPts = carromCoinsLeft + effectiveQueenPts;
+      const winnerShort =
+        carromWinnerSide === "A" ? activeMatch.teamA.shortCode : activeMatch.teamB.shortCode;
+      const activeAIds = carromSideAIds.length > 0 ? carromSideAIds : carromDetail.sideAIds ?? [];
+      const activeBIds = carromSideBIds.length > 0 ? carromSideBIds : carromDetail.sideBIds ?? [];
+
+      const togglePlayerId = (side: "A" | "B", pid: number) => {
+        if (side === "A") {
+          setCarromSideAIds((prev) =>
+            prev.includes(pid) ? prev.filter((x) => x !== pid) : prev.length < 2 ? [...prev, pid] : [prev[1], pid]
+          );
+        } else {
+          setCarromSideBIds((prev) =>
+            prev.includes(pid) ? prev.filter((x) => x !== pid) : prev.length < 2 ? [...prev, pid] : [prev[1], pid]
+          );
+        }
+      };
+
       return (
-        <div className="grid grid-cols-2 gap-2 text-xs">
-          <button onClick={() => sendEvent("BOARD_RESULT", { side: "A", points: 4, queenCovered: false })} className="py-3 rounded bg-[#B91C1C] font-bold">Board Win +4 ({activeMatch.teamA.shortCode})</button>
-          <button onClick={() => sendEvent("BOARD_RESULT", { side: "B", points: 4, queenCovered: false })} className="py-3 rounded bg-[#D97706] text-[#08080A] font-bold">Board Win +4 ({activeMatch.teamB.shortCode})</button>
-          <button onClick={() => sendEvent("BOARD_RESULT", { side: "A", points: 4, queenCovered: true })} className="py-2.5 rounded bg-[#161618] border border-[#D97706] font-bold">Board + Queen (+7) ({activeMatch.teamA.shortCode})</button>
-          <button onClick={() => sendEvent("BOARD_RESULT", { side: "B", points: 4, queenCovered: true })} className="py-2.5 rounded bg-[#161618] border border-[#D97706] font-bold">Board + Queen (+7) ({activeMatch.teamB.shortCode})</button>
-          <button onClick={() => sendEvent("FOUL", { side: "A" })} className="py-2 rounded bg-[#161618] border border-white/15">Foul -1 ({activeMatch.teamA.shortCode})</button>
-          <button onClick={() => sendEvent("FOUL", { side: "B" })} className="py-2 rounded bg-[#161618] border border-white/15">Foul -1 ({activeMatch.teamB.shortCode})</button>
-        </div>
+        <fieldset disabled={busy || isMatchDecided} className="space-y-3 text-xs disabled:opacity-60">
+          {/* Optional Active Players (1v1 / 2v2) */}
+          <div className="p-2.5 rounded bg-[#0D0D0F] border border-white/10 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-[#D6CFC2]">
+                Active Players (1v1 / 2v2)
+                {(activeAIds.length > 0 || activeBIds.length > 0) && (
+                  <span className="ml-2 text-[#D97706] font-mono">
+                    {activeAIds.length}v{activeBIds.length} set
+                  </span>
+                )}
+              </span>
+              <button
+                type="button"
+                onClick={() => setCarromShowPlayers((v) => !v)}
+                className="px-2 py-1 rounded bg-[#161618] border border-white/15 text-[10px] font-semibold"
+              >
+                {carromShowPlayers ? "Hide Players" : "Select Players"}
+              </button>
+            </div>
+            {carromShowPlayers && (
+              <div className="space-y-2 pt-1 border-t border-white/10">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-[#8B8680] mb-1">
+                      {activeMatch.teamA.shortCode} (max 2)
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {activeMatch.teamA.roster.map((p) => {
+                        const sel = activeAIds.includes(p.playerProfileId);
+                        return (
+                          <button
+                            key={p.playerProfileId}
+                            type="button"
+                            onClick={() => togglePlayerId("A", p.playerProfileId)}
+                            className={`px-2 py-1 rounded border text-[11px] ${
+                              sel
+                                ? "bg-[#B91C1C]/25 border-[#B91C1C] text-[#F5F2EB] font-semibold"
+                                : "bg-[#161618] border-white/10 text-[#8B8680]"
+                            }`}
+                          >
+                            {p.displayName}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-[#8B8680] mb-1">
+                      {activeMatch.teamB.shortCode} (max 2)
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {activeMatch.teamB.roster.map((p) => {
+                        const sel = activeBIds.includes(p.playerProfileId);
+                        return (
+                          <button
+                            key={p.playerProfileId}
+                            type="button"
+                            onClick={() => togglePlayerId("B", p.playerProfileId)}
+                            className={`px-2 py-1 rounded border text-[11px] ${
+                              sel
+                                ? "bg-[#D97706]/25 border-[#D97706] text-[#F5F2EB] font-semibold"
+                                : "bg-[#161618] border-white/10 text-[#8B8680]"
+                            }`}
+                          >
+                            {p.displayName}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    sendEvent("SET_PLAYERS", { sideAIds: activeAIds, sideBIds: activeBIds })
+                  }
+                  className="px-3 py-1.5 rounded bg-[#161618] border border-[#D97706]/50 text-[#F59E0B] font-semibold text-[11px]"
+                >
+                  Save Active Players
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* 3-Step Board Result Calculator */}
+          <div className="p-3 rounded bg-[#0D0D0F] border border-white/10 space-y-3">
+            {/* Step 1: Board Winner */}
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-[#8B8680] mb-1.5">
+                Step 1 · Board Winner
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCarromWinnerSide("A")}
+                  className={`py-2.5 rounded border font-bold transition ${
+                    carromWinnerSide === "A"
+                      ? "bg-[#B91C1C] border-[#DC2626] text-[#F5F2EB]"
+                      : "bg-[#161618] border-white/15 text-[#D6CFC2]"
+                  }`}
+                >
+                  {activeMatch.teamA.shortCode} Won Board
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCarromWinnerSide("B")}
+                  className={`py-2.5 rounded border font-bold transition ${
+                    carromWinnerSide === "B"
+                      ? "bg-[#D97706] border-[#F59E0B] text-[#08080A]"
+                      : "bg-[#161618] border-white/15 text-[#D6CFC2]"
+                  }`}
+                >
+                  {activeMatch.teamB.shortCode} Won Board
+                </button>
+              </div>
+            </div>
+
+            {/* Step 2: Opponent Coins Left (1-9) */}
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-[#8B8680] mb-1.5">
+                Step 2 · Opponent Coins Left (1–9)
+              </div>
+              <div className="grid grid-cols-9 gap-1">
+                {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setCarromCoinsLeft(n)}
+                    className={`py-2 rounded border font-mono font-bold transition ${
+                      carromCoinsLeft === n
+                        ? "bg-[#F5F2EB] text-[#08080A] border-[#F5F2EB]"
+                        : "bg-[#161618] border-white/15 text-[#D6CFC2] hover:border-white/40"
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Step 3: Queen Covered (+3) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <label
+                className={`flex items-center gap-2 px-3 py-2 rounded border ${
+                  queenBlockedAt22
+                    ? "bg-[#161618]/50 border-white/10 opacity-60 cursor-not-allowed"
+                    : carromQueenCovered
+                    ? "bg-[#D97706]/20 border-[#D97706] text-[#F59E0B] cursor-pointer"
+                    : "bg-[#161618] border-white/15 text-[#D6CFC2] cursor-pointer"
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  disabled={queenBlockedAt22}
+                  checked={!queenBlockedAt22 && carromQueenCovered}
+                  onChange={(e) => setCarromQueenCovered(e.target.checked)}
+                  className="w-4 h-4 accent-[#D97706]"
+                />
+                <span className="font-semibold">+3 Queen Covered</span>
+              </label>
+              {queenBlockedAt22 && (
+                <span className="text-[11px] text-[#F59E0B] font-semibold">
+                  Queen +3 inactive at 22+ pts
+                </span>
+              )}
+            </div>
+
+            {/* Confirm Board Award */}
+            <button
+              type="button"
+              onClick={async () => {
+                await sendEvent("BOARD_RESULT", {
+                  side: carromWinnerSide,
+                  points: carromCoinsLeft,
+                  queenCovered: !queenBlockedAt22 && carromQueenCovered,
+                });
+                setCarromQueenCovered(false);
+              }}
+              className="w-full py-3 rounded bg-[#10B981] hover:bg-[#059669] text-[#08080A] font-bold uppercase tracking-wider"
+            >
+              Award Board to {winnerShort} (+{boardTotalPts} pts)
+            </button>
+          </div>
+
+          {/* Due / Foul Coin */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => sendEvent("FOUL", { side: "A", foulType: "DUE_COIN", deductPoint: false })}
+              className="py-2 rounded bg-[#161618] border border-white/15 hover:border-[#DC2626]/60"
+            >
+              Due / Foul Coin ({activeMatch.teamA.shortCode})
+            </button>
+            <button
+              type="button"
+              onClick={() => sendEvent("FOUL", { side: "B", foulType: "DUE_COIN", deductPoint: false })}
+              className="py-2 rounded bg-[#161618] border border-white/15 hover:border-[#DC2626]/60"
+            >
+              Due / Foul Coin ({activeMatch.teamB.shortCode})
+            </button>
+          </div>
+        </fieldset>
       );
     }
 
@@ -1879,12 +2116,12 @@ export function ScorerPage() {
     >
       {/* Match Selector Top Bar */}
       <div className="rdr-panel rounded-lg p-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Radio className="w-4 h-4 text-[#DC2626]" />
+        <div className="flex items-center gap-2.5 min-w-0 flex-1 w-full sm:w-auto">
+          <Radio className="w-4 h-4 text-[#DC2626] shrink-0" />
           <select
             value={requestedId || ""}
             onChange={(e) => setSearchParams({ matchId: e.target.value })}
-            className="bg-[#0D0D0F] border border-white/15 rounded px-3 py-1.5 text-xs font-semibold"
+            className="w-full min-w-0 max-w-full bg-[#0D0D0F] border border-white/15 rounded px-3 py-1.5 text-xs font-semibold"
           >
             {allMatches.map((m) => (
               <option key={m.id} value={m.id}>
@@ -1894,7 +2131,7 @@ export function ScorerPage() {
           </select>
         </div>
 
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           <button
             type="button"
             onClick={() => setHighContrast((v) => !v)}
@@ -2074,6 +2311,7 @@ export function ScorerPage() {
                 events={activeMatch.events}
                 canActuallyScore={canActuallyScore}
                 isLive={activeMatch.match.status === "LIVE"}
+                isMatchDecided={isMatchDecided}
                 busy={busy}
                 highContrast={highContrast}
                 onSendEvent={sendEvent}
@@ -2088,6 +2326,7 @@ export function ScorerPage() {
                 events={activeMatch.events}
                 canActuallyScore={canActuallyScore}
                 isLive={activeMatch.match.status === "LIVE"}
+                isMatchDecided={isMatchDecided}
                 busy={busy}
                 highContrast={highContrast}
                 onSendEvent={sendEvent}
@@ -2101,6 +2340,7 @@ export function ScorerPage() {
                 events={activeMatch.events}
                 canActuallyScore={canActuallyScore}
                 isLive={activeMatch.match.status === "LIVE"}
+                isMatchDecided={isMatchDecided}
                 busy={busy}
                 highContrast={highContrast}
                 onSendEvent={sendEvent}
@@ -2115,6 +2355,7 @@ export function ScorerPage() {
                 detail={activeMatch.derived.detail as unknown as ChessFixtureDetail}
                 canActuallyScore={canActuallyScore}
                 isLive={activeMatch.match.status === "LIVE"}
+                isMatchDecided={isMatchDecided}
                 busy={busy}
                 highContrast={highContrast}
                 onSendEvent={sendEvent}
@@ -2131,6 +2372,7 @@ export function ScorerPage() {
                 clockOffsetMs={clockOffsetMs}
                 canActuallyScore={canActuallyScore}
                 isLive={activeMatch.match.status === "LIVE"}
+                isMatchDecided={isMatchDecided}
                 busy={busy}
                 highContrast={highContrast}
                 onSendEvent={sendEvent}
@@ -2147,6 +2389,7 @@ export function ScorerPage() {
                 clockOffsetMs={clockOffsetMs}
                 canActuallyScore={canActuallyScore}
                 isLive={activeMatch.match.status === "LIVE"}
+                isMatchDecided={isMatchDecided}
                 busy={busy}
                 highContrast={highContrast}
                 onSendEvent={sendEvent}
@@ -2155,7 +2398,24 @@ export function ScorerPage() {
             ) : (
               <div className="grid grid-cols-3 items-center text-center bg-[#0D0D0F] p-4 rounded border border-white/10">
                 <div>
-                  <div className="font-editorial text-3xl text-[#F5F2EB]">{activeMatch.teamA.shortCode}</div>
+                  <div className="font-editorial text-3xl text-[#F5F2EB] flex items-center justify-center gap-1.5">
+                    <span>{activeMatch.teamA.shortCode}</span>
+                    {activeMatch.sport.slug === "carrom" && (() => {
+                      const cDet = (activeMatch.derived.detail ?? {}) as { currentWhiteSide?: "A" | "B" };
+                      const isWhite = (cDet.currentWhiteSide ?? "A") === "A";
+                      return (
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border ${
+                            isWhite
+                              ? "bg-[#F5F2EB] text-[#08080A] border-[#F5F2EB]"
+                              : "bg-[#161618] text-[#D6CFC2] border-white/30"
+                          }`}
+                        >
+                          {isWhite ? "W" : "B"}
+                        </span>
+                      );
+                    })()}
+                  </div>
                   <div className="font-mono tabular-score text-xl text-[#F59E0B] mt-1">
                     {activeMatch.derived.teamAScoreLabel}
                   </div>
@@ -2163,9 +2423,43 @@ export function ScorerPage() {
                 <div className="text-xs text-[#8B8680] space-y-1">
                   <div className="font-bold text-[#F5F2EB] uppercase">{activeMatch.match.status}</div>
                   <div>{activeMatch.derived.periodLabel}</div>
+                  {activeMatch.sport.slug === "carrom" &&
+                    canActuallyScore &&
+                    activeMatch.match.status === "LIVE" &&
+                    (((activeMatch.derived.detail ?? {}) as { boards?: unknown[] }).boards?.length ?? 0) === 0 && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          const cDet = (activeMatch.derived.detail ?? {}) as { firstWhiteSide?: "A" | "B" };
+                          const nextWhite = (cDet.firstWhiteSide ?? "A") === "A" ? "B" : "A";
+                          sendEvent("SET_TOSS", { whiteSide: nextWhite });
+                        }}
+                        className="mt-1 px-2 py-0.5 rounded bg-[#161618] border border-white/20 text-[10px] font-semibold text-[#D6CFC2] hover:text-[#F5F2EB]"
+                      >
+                        Swap W/B
+                      </button>
+                    )}
                 </div>
                 <div>
-                  <div className="font-editorial text-3xl text-[#F5F2EB]">{activeMatch.teamB.shortCode}</div>
+                  <div className="font-editorial text-3xl text-[#F5F2EB] flex items-center justify-center gap-1.5">
+                    <span>{activeMatch.teamB.shortCode}</span>
+                    {activeMatch.sport.slug === "carrom" && (() => {
+                      const cDet = (activeMatch.derived.detail ?? {}) as { currentWhiteSide?: "A" | "B" };
+                      const isWhite = (cDet.currentWhiteSide ?? "A") === "B";
+                      return (
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border ${
+                            isWhite
+                              ? "bg-[#F5F2EB] text-[#08080A] border-[#F5F2EB]"
+                              : "bg-[#161618] text-[#D6CFC2] border-white/30"
+                          }`}
+                        >
+                          {isWhite ? "W" : "B"}
+                        </span>
+                      );
+                    })()}
+                  </div>
                   <div className="font-mono tabular-score text-xl text-[#F59E0B] mt-1">
                     {activeMatch.derived.teamBScoreLabel}
                   </div>
@@ -2337,6 +2631,22 @@ export function ScorerPage() {
             {/* Authorized Scorer Controls ONLY */}
             {canActuallyScore ? (
               <div className="space-y-4">
+                {isMatchDecided && (
+                  <div
+                    role="status"
+                    className="p-3.5 rounded-lg bg-[#09221A] border-2 border-[#10B981] flex flex-wrap items-center justify-between gap-3 text-xs shadow-lg"
+                  >
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="font-bold uppercase tracking-wider text-[#10B981]">
+                        Match Result Decided — Ready to Finalize
+                      </div>
+                      <div className="text-[#F5F2EB]">
+                        {activeMatch.derived.summaryText} — Click <span className="font-bold">END MATCH</span> to lock the final result and update standings, or click <span className="font-bold">Undo Last</span> to revert the deciding action.
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
                   <div className="flex flex-wrap gap-2">
                     {activeMatch.match.status === "UPCOMING" && (
@@ -2397,7 +2707,11 @@ export function ScorerPage() {
                         <button
                           disabled={busy}
                           onClick={() => handleTransition("COMPLETED")}
-                          className="px-3 py-1.5 min-h-[40px] rounded bg-[#D97706] text-[#08080A] text-xs font-bold uppercase"
+                          className={`px-3 py-1.5 min-h-[40px] rounded text-xs font-bold uppercase transition ${
+                            isMatchDecided
+                              ? "bg-[#10B981] text-[#08080A] ring-2 ring-[#10B981] ring-offset-2 ring-offset-[#0D0D0F] animate-pulse"
+                              : "bg-[#D97706] text-[#08080A]"
+                          }`}
                         >
                           End Match
                         </button>
@@ -2549,7 +2863,7 @@ export function ScorerPage() {
       {/* Wicket & New Batter Modal */}
       {showWicketModal && isCricket && activeMatch && (
         <div className="fixed inset-0 z-[85] bg-black/80 flex items-center justify-center p-4">
-          <div className="rdr-panel rdr-border-crimson rounded-lg max-w-md w-full p-5 space-y-4">
+          <div className="rdr-panel rdr-border-crimson rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-white/10 pb-2">
               <h3 className="font-editorial text-2xl text-[#DC2626]">Record Wicket</h3>
               <button type="button" onClick={() => setShowWicketModal(false)} className="text-[#8B8680] hover:text-white">
@@ -2625,11 +2939,11 @@ export function ScorerPage() {
                     ))}
                 </select>
               </div>
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-wrap justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setShowWicketModal(false)}
-                  className="px-3 py-1.5 rounded bg-white/10"
+                  className="px-3 py-2 rounded bg-white/10 text-xs"
                 >
                   Cancel
                 </button>
@@ -2653,7 +2967,7 @@ export function ScorerPage() {
                       bowlerId,
                     });
                   }}
-                  className="px-4 py-1.5 rounded bg-[#B91C1C] hover:bg-[#DC2626] text-[#F5F2EB] font-bold uppercase"
+                  className="px-4 py-2 min-w-0 rounded bg-[#B91C1C] hover:bg-[#DC2626] text-[#F5F2EB] text-xs font-bold uppercase"
                 >
                   Confirm Wicket
                 </button>
@@ -2666,7 +2980,7 @@ export function ScorerPage() {
       {/* Innings Break / Start 2nd Innings Modal */}
       {showInningsModal && isCricket && activeMatch && (
         <div className="fixed inset-0 z-[85] bg-black/80 flex items-center justify-center p-4">
-          <div className="rdr-panel rdr-border-crimson rounded-lg max-w-md w-full p-5 space-y-4">
+          <div className="rdr-panel rdr-border-crimson rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto p-4 sm:p-5 space-y-4">
             <h3 className="font-editorial text-2xl text-[#D97706]">Start 2nd Innings</h3>
             {(() => {
               const nextSide = cricBattingSide === "A" ? "B" : "A";

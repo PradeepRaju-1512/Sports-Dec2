@@ -496,6 +496,7 @@ export function reduceKabaddi(
     },
     suggestedWinnerSide:
       stats.A.total > stats.B.total ? "A" : stats.B.total > stats.A.total ? "B" : null,
+    isMatchDecided: (phase === "FT" || phase === "GR") && stats.A.total !== stats.B.total,
     activeEventCount: active.length,
     detail: detail as unknown as Record<string, unknown>,
   };

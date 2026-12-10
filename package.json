@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "loadtest": "tsx scripts/loadtest.ts",
-    "db:seed:prod": "tsx server/db/seed-prod.ts"
+    "db:seed:prod": "tsx server/db/seed-prod.ts",
+    "db:seed:qa": "tsx server/db/seed-qa.ts"
   },
   "dependencies": {
     "chess.js": "^1.4.0",

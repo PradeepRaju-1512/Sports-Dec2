@@ -943,3 +943,180 @@ test("computeMottContendersForSport attributes Kabaddi actions to raiderId/defen
   assert.equal(contenders.find((c) => c.playerProfileId === 501)?.points, 12); // 10 MOTM + 2 action
   assert.equal(contenders.find((c) => c.playerProfileId === 601)?.points, 2); // 2 action
 });
+
+test("isMatchDecided stays false mid-match and becomes true only upon decisive completion across sports", () => {
+  const now = new Date().toISOString();
+
+  // 1. Cricket: 1st innings -> false; 2nd innings chase completed -> true
+  const cricMid = reduceMatchEvents("cricket", [
+    { seq: 1, eventType: "BALL", payloadJson: { side: "A", runs: 6 }, voided: false, occurredAt: now },
+  ]);
+  assert.equal(cricMid.isMatchDecided, false);
+
+  const cricDone = reduceMatchEvents("cricket", [
+    { seq: 1, eventType: "BALL", payloadJson: { side: "A", runs: 6 }, voided: false, occurredAt: now },
+    { seq: 2, eventType: "INNINGS_SWITCH", payloadJson: { battingSide: "B" }, voided: false, occurredAt: now },
+    { seq: 3, eventType: "BALL", payloadJson: { side: "B", runs: 4 }, voided: false, occurredAt: now },
+    { seq: 4, eventType: "BALL", payloadJson: { side: "B", runs: 4 }, voided: false, occurredAt: now },
+  ]);
+  assert.equal(cricDone.isMatchDecided, true);
+
+  // 2. Football: 1H leading -> false; FT -> true
+  const fbMid = reduceMatchEvents("football", [
+    { seq: 1, eventType: "GOAL", payloadJson: { side: "A" }, voided: false, occurredAt: now },
+  ]);
+  assert.equal(fbMid.isMatchDecided, false);
+  const fbDone = reduceMatchEvents("football", [
+    { seq: 1, eventType: "GOAL", payloadJson: { side: "A" }, voided: false, occurredAt: now },
+    { seq: 2, eventType: "PERIOD", payloadJson: { period: "FT" }, voided: false, occurredAt: now },
+  ]);
+  assert.equal(fbDone.isMatchDecided, true);
+
+  // 3. Throwball: mid-set -> false; 2 sets won -> true
+  const tbMid = reduceMatchEvents("throwball", [
+    { seq: 1, eventType: "POINT", payloadJson: { side: "A" }, voided: false, occurredAt: now },
+  ], { bestOfGames: 3, targetPoints: 15 });
+  assert.equal(tbMid.isMatchDecided, false);
+  const tbEvents: any[] = [];
+  for (let i = 1; i <= 30; i++) {
+    tbEvents.push({ seq: i, eventType: "POINT", payloadJson: { side: "A" }, voided: false, occurredAt: now });
+  }
+  const tbDone = reduceMatchEvents("throwball", tbEvents, { bestOfGames: 3, targetPoints: 15 });
+  assert.equal(tbDone.isMatchDecided, true);
+
+  // 4. Volleyball: leading mid-set -> false; 2 sets won & confirmed -> true
+  const vbMid = reduceMatchEvents("volleyball", [
+    { seq: 1, eventType: "POINT", payloadJson: { side: "A" }, voided: false, occurredAt: now },
+  ], { bestOfGames: 3, targetPoints: 25 });
+  assert.equal(vbMid.isMatchDecided, false);
+  const vbEvents: any[] = [{ seq: 1, eventType: "SET_CONFIG", payloadJson: { bestOfGames: 3 }, voided: false, occurredAt: now }];
+  let seq = 2;
+  for (let s = 0; s < 2; s++) {
+    for (let p = 0; p < 25; p++) {
+      vbEvents.push({ seq: seq++, eventType: "POINT", payloadJson: { side: "A" }, voided: false, occurredAt: now });
+    }
+    vbEvents.push({ seq: seq++, eventType: "END_SET", payloadJson: {}, voided: false, occurredAt: now });
+  }
+  const vbDone = reduceMatchEvents("volleyball", vbEvents);
+  assert.equal(vbDone.isMatchDecided, true);
+
+  // 5. Badminton: leading mid-game -> false; 2 games won & confirmed -> true
+  const badMid = reduceMatchEvents("badminton", [
+    { seq: 1, eventType: "POINT", payloadJson: { side: "A" }, voided: false, occurredAt: now },
+  ]);
+  assert.equal(badMid.isMatchDecided, false);
+  const badEvents: any[] = [];
+  let bSeq = 1;
+  for (let g = 0; g < 2; g++) {
+    for (let p = 0; p < 21; p++) {
+      badEvents.push({ seq: bSeq++, eventType: "POINT", payloadJson: { side: "A" }, voided: false, occurredAt: now });
+    }
+    badEvents.push({ seq: bSeq++, eventType: "END_GAME", payloadJson: {}, voided: false, occurredAt: now });
+  }
+  const badDone = reduceMatchEvents("badminton", badEvents);
+  assert.equal(badDone.isMatchDecided, true);
+
+  // 6. Table Tennis: leading mid-game -> false; 3 games won & confirmed -> true
+  const ttMid = reduceMatchEvents("table_tennis", [
+    { seq: 1, eventType: "POINT", payloadJson: { side: "A" }, voided: false, occurredAt: now },
+  ]);
+  assert.equal(ttMid.isMatchDecided, false);
+  const ttEvents: any[] = [];
+  let tSeq = 1;
+  for (let g = 0; g < 3; g++) {
+    for (let p = 0; p < 11; p++) {
+      ttEvents.push({ seq: tSeq++, eventType: "POINT", payloadJson: { side: "A" }, voided: false, occurredAt: now });
+    }
+    ttEvents.push({ seq: tSeq++, eventType: "END_GAME", payloadJson: {}, voided: false, occurredAt: now });
+  }
+  const ttDone = reduceMatchEvents("table_tennis", ttEvents);
+  assert.equal(ttDone.isMatchDecided, true);
+
+  // 7. Kabaddi: leading in 1H -> false; FT with non-tied score -> true
+  const kabMid = reduceMatchEvents("kabaddi", [
+    { seq: 1, eventType: "RAID", payloadJson: { side: "A", touchPoints: 2 }, voided: false, occurredAt: now },
+  ]);
+  assert.equal(kabMid.isMatchDecided, false);
+  const kabDone = reduceMatchEvents("kabaddi", [
+    { seq: 1, eventType: "RAID", payloadJson: { side: "A", touchPoints: 2 }, voided: false, occurredAt: now },
+    { seq: 2, eventType: "PHASE", payloadJson: { phase: "FT" }, voided: false, occurredAt: now },
+  ]);
+  assert.equal(kabDone.isMatchDecided, true);
+
+  // 8. Chess: 1 of 4 boards finished -> false; all 4 boards finished -> true
+  const chessMid = reduceMatchEvents("chess", [
+    { seq: 1, eventType: "BOARD_FINISHED", payloadJson: { board_no: 1, result: "1-0" }, voided: false, occurredAt: now },
+  ]);
+  assert.equal(chessMid.isMatchDecided, false);
+  const chessDone = reduceMatchEvents("chess", [
+    { seq: 1, eventType: "BOARD_FINISHED", payloadJson: { board_no: 1, result: "1-0" }, voided: false, occurredAt: now },
+    { seq: 2, eventType: "BOARD_FINISHED", payloadJson: { board_no: 2, result: "1-0" }, voided: false, occurredAt: now },
+    { seq: 3, eventType: "BOARD_FINISHED", payloadJson: { board_no: 3, result: "1-0" }, voided: false, occurredAt: now },
+    { seq: 4, eventType: "BOARD_FINISHED", payloadJson: { board_no: 4, result: "1/2-1/2" }, voided: false, occurredAt: now },
+  ]);
+  assert.equal(chessDone.isMatchDecided, true);
+});
+
+test("Carrom reducer enforces variable points, 22+ Queen cutoff, W/B alternation, 8-board & 9th tiebreak", () => {
+  const now = new Date().toISOString();
+
+  // 1. Variable points + Queen (< 22) + W/B alternation + 22+ Queen cutoff + 25pt win
+  const events25: any[] = [
+    { seq: 1, eventType: "SET_TOSS", payloadJson: { whiteSide: "B" }, voided: false, occurredAt: now },
+    // Board 1: B is White; A wins 7 coins + Queen (+10) -> A=10
+    { seq: 2, eventType: "BOARD_RESULT", payloadJson: { side: "A", points: 7, queenCovered: true }, voided: false, occurredAt: now },
+    // Board 2: A is White; A wins 9 coins + Queen (+12) -> A=22
+    { seq: 3, eventType: "BOARD_RESULT", payloadJson: { side: "A", points: 9, queenCovered: true }, voided: false, occurredAt: now },
+    // Due/Foul coin on A does not deduct points by default
+    { seq: 4, eventType: "FOUL", payloadJson: { side: "A", foulType: "DUE_COIN", deductPoint: false }, voided: false, occurredAt: now },
+    // Board 3: A already at 22 -> Queen +3 must be ignored! 2 coins -> A=24 (not yet 25)
+    { seq: 5, eventType: "BOARD_RESULT", payloadJson: { side: "A", points: 2, queenCovered: true }, voided: false, occurredAt: now },
+  ];
+
+  const mid24 = reduceMatchEvents("carrom", events25, { teamAShort: "CTN", teamBShort: "VNB" });
+  assert.equal(mid24.teamANumeric, 24);
+  assert.equal(mid24.isMatchDecided, false);
+  const midDetail = mid24.detail as { boards: any[]; currentWhiteSide: string };
+  assert.equal(midDetail.boards[0].whiteSide, "B");
+  assert.equal(midDetail.boards[1].whiteSide, "A");
+  assert.equal(midDetail.boards[2].whiteSide, "B");
+  assert.equal(midDetail.boards[2].queenIgnoredAt22, true);
+  assert.equal(midDetail.boards[2].effectiveQueenBonus, 0);
+  assert.equal(midDetail.currentWhiteSide, "A"); // Board 4 -> A is White
+
+  // Board 4: A wins 2 coins -> A=26 >= 25 -> Match decided
+  events25.push({ seq: 6, eventType: "BOARD_RESULT", payloadJson: { side: "A", points: 2, queenCovered: false }, voided: false, occurredAt: now });
+  const won25 = reduceMatchEvents("carrom", events25, { teamAShort: "CTN", teamBShort: "VNB" });
+  assert.equal(won25.teamANumeric, 26);
+  assert.equal(won25.isMatchDecided, true);
+  assert.equal(won25.suggestedWinnerSide, "A");
+
+  // 2. 8-board tie -> Tie-Breaker Board 9 -> 9th board decides winner
+  const tieEvents: any[] = [];
+  for (let i = 1; i <= 8; i++) {
+    tieEvents.push({
+      seq: i,
+      eventType: "BOARD_RESULT",
+      payloadJson: { side: i % 2 === 1 ? "A" : "B", points: 3, queenCovered: false },
+      voided: false,
+      occurredAt: now,
+    });
+  }
+  const tied8 = reduceMatchEvents("carrom", tieEvents, { teamAShort: "CTN", teamBShort: "VNB" });
+  assert.equal(tied8.teamANumeric, 12);
+  assert.equal(tied8.teamBNumeric, 12);
+  assert.equal(tied8.isMatchDecided, false);
+  assert.equal(tied8.periodLabel, "Tie-Breaker Board 9");
+
+  tieEvents.push({
+    seq: 9,
+    eventType: "BOARD_RESULT",
+    payloadJson: { side: "B", points: 2, queenCovered: false },
+    voided: false,
+    occurredAt: now,
+  });
+  const won9 = reduceMatchEvents("carrom", tieEvents, { teamAShort: "CTN", teamBShort: "VNB" });
+  assert.equal(won9.teamBNumeric, 14);
+  assert.equal(won9.isMatchDecided, true);
+  assert.equal(won9.suggestedWinnerSide, "B");
+});

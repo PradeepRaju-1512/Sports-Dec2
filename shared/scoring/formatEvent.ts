@@ -322,7 +322,7 @@ export function formatMatchTimeline(
         const subParts = [tagLabel, player].filter(Boolean);
         return {
           seq: ev.seq,
-          contextLabel: `Set ${setNumber}`,
+          contextLabel: `${ctx.sportId === "badminton" || ctx.sportId === "table_tennis" ? "Game" : "Set"} ${setNumber}`,
           badge: tagLabel ? tagLabel.slice(0, 4).toUpperCase() : "+1",
           badgeTone: p.side === "B" ? "ochre" : "emerald",
           headline: `Rally Point — ${team}`,
@@ -444,9 +444,10 @@ export function formatMatchTimeline(
         };
       }
       if (ev.eventType === "TIMEOUT") {
+        const unit = ctx.sportId === "badminton" || ctx.sportId === "table_tennis" ? "Game" : "Set";
         return {
           seq: ev.seq,
-          contextLabel: `Set ${setNumber}`,
+          contextLabel: `${unit} ${setNumber}`,
           badge: "T/O",
           badgeTone: "neutral",
           headline: `Timeout called by ${team}`,
@@ -456,9 +457,10 @@ export function formatMatchTimeline(
         };
       }
       if (ev.eventType === "SET_SERVER") {
+        const unit = ctx.sportId === "badminton" || ctx.sportId === "table_tennis" ? "Game" : "Set";
         return {
           seq: ev.seq,
-          contextLabel: `Set ${setNumber}`,
+          contextLabel: `${unit} ${setNumber}`,
           badge: "SRV",
           badgeTone: "neutral",
           headline: `Serve assigned to ${team}`,
@@ -468,9 +470,10 @@ export function formatMatchTimeline(
         };
       }
       if (ev.eventType === "SWAP_SIDES") {
+        const unit = ctx.sportId === "badminton" || ctx.sportId === "table_tennis" ? "Game" : "Set";
         return {
           seq: ev.seq,
-          contextLabel: `Set ${setNumber}`,
+          contextLabel: `${unit} ${setNumber}`,
           badge: "SWAP",
           badgeTone: "neutral",
           headline: "Court Sides Swapped",
@@ -480,9 +483,10 @@ export function formatMatchTimeline(
         };
       }
       if (ev.eventType === "SET_LINEUP") {
+        const unit = ctx.sportId === "badminton" || ctx.sportId === "table_tennis" ? "Game" : "Set";
         return {
           seq: ev.seq,
-          contextLabel: `Set ${setNumber}`,
+          contextLabel: `${unit} ${setNumber}`,
           badge: "XI6",
           badgeTone: "neutral",
           headline: `Starting 6 Set — ${team}`,
@@ -492,11 +496,12 @@ export function formatMatchTimeline(
         };
       }
       if (ev.eventType === "SUBSTITUTION") {
+        const unit = ctx.sportId === "badminton" || ctx.sportId === "table_tennis" ? "Game" : "Set";
         const outP = playerLabel(p.outPlayerId) ?? "Player";
         const inP = playerLabel(p.inPlayerId) ?? "Sub";
         return {
           seq: ev.seq,
-          contextLabel: `Set ${setNumber}`,
+          contextLabel: `${unit} ${setNumber}`,
           badge: "SUB",
           badgeTone: "ochre",
           headline: `Substitution — ${team}`,
@@ -506,11 +511,12 @@ export function formatMatchTimeline(
         };
       }
       if (ev.eventType === "LIBERO_SWAP") {
+        const unit = ctx.sportId === "badminton" || ctx.sportId === "table_tennis" ? "Game" : "Set";
         const outP = playerLabel(p.outPlayerId) ?? "Player";
         const inP = playerLabel(p.inPlayerId) ?? "Libero";
         return {
           seq: ev.seq,
-          contextLabel: `Set ${setNumber}`,
+          contextLabel: `${unit} ${setNumber}`,
           badge: "LIB",
           badgeTone: "emerald",
           headline: `Libero Swap — ${team}`,
@@ -520,11 +526,12 @@ export function formatMatchTimeline(
         };
       }
       if (ev.eventType === "SANCTION") {
+        const unit = ctx.sportId === "badminton" || ctx.sportId === "table_tennis" ? "Game" : "Set";
         const card = String(p.card ?? "YELLOW");
         const target = playerLabel(p.playerId);
         return {
           seq: ev.seq,
-          contextLabel: `Set ${setNumber}`,
+          contextLabel: `${unit} ${setNumber}`,
           badge: card === "YELLOW" ? "YC" : card === "RED" ? "RC" : card.slice(0, 3),
           badgeTone: card === "YELLOW" ? "ochre" : "crimson",
           headline: `${card} Sanction — ${team}`,
@@ -537,9 +544,10 @@ export function formatMatchTimeline(
         };
       }
       if (ev.eventType === "REPLAY_LET") {
+        const unit = ctx.sportId === "badminton" || ctx.sportId === "table_tennis" ? "Game" : "Set";
         return {
           seq: ev.seq,
-          contextLabel: `Set ${setNumber}`,
+          contextLabel: `${unit} ${setNumber}`,
           badge: "LET",
           badgeTone: "neutral",
           headline: "Rally Replay / Let",
@@ -841,12 +849,20 @@ export function formatMatchTimeline(
       }
       if (ev.eventType === "FOUL") {
         const chaser = playerLabel(p.chaserId);
+        const rawFoul = String(p.foulType ?? "FOUL");
+        const foulLabel =
+          rawFoul === "EARLY_GET_UP"
+            ? "Early Get-Up"
+            : rawFoul
+                .toLowerCase()
+                .replace(/_/g, " ")
+                .replace(/\b\w/g, (c) => c.toUpperCase());
         return {
           seq: ev.seq,
           contextLabel: clockCtx ?? "Foul",
           badge: "FOUL",
           badgeTone: "ochre",
-          headline: `Chaser Foul (${String(p.foulType ?? "FOUL").replace(/_/g, " ")}) — ${team}`,
+          headline: `Chaser Foul (${foulLabel}) — ${team}`,
           subline: chaser ? `Player: ${chaser}` : "No points awarded",
           voided,
           rawEvent: ev,
@@ -884,28 +900,76 @@ export function formatMatchTimeline(
 
     if (ctx.sportId === "carrom") {
       const team = teamForSide(p.side);
-      if (ev.eventType === "BOARD_RESULT") {
-        const queen = Boolean(p.queenCovered);
-        const total = Number(p.points ?? 1) + (queen ? 3 : 0);
+      if (ev.eventType === "SET_TOSS") {
+        const wTeam = teamForSide(p.whiteSide);
         return {
           seq: ev.seq,
-          contextLabel: "Board",
+          contextLabel: "Toss",
+          badge: "W/B",
+          badgeTone: "neutral",
+          headline: `${wTeam} takes White (Break)`,
+          subline: "White/Black coin assignment",
+          voided,
+          rawEvent: ev,
+        };
+      }
+      if (ev.eventType === "SET_PLAYERS") {
+        return {
+          seq: ev.seq,
+          contextLabel: "Lineup",
+          badge: "PLY",
+          badgeTone: "neutral",
+          headline: "Active Carrom Players Updated",
+          subline: "1v1 / 2v2 board lineup",
+          voided,
+          rawEvent: ev,
+        };
+      }
+      if (ev.eventType === "BOARD_RESULT") {
+        const priorBoards = ordered.filter(
+          (e) => !e.voided && e.eventType === "BOARD_RESULT" && e.seq < ev.seq
+        );
+        const boardNo = priorBoards.length + 1;
+        let priorWinnerPts = 0;
+        const winSide = p.side === "B" ? "B" : "A";
+        for (const pb of priorBoards) {
+          const pp = pb.payloadJson ?? {};
+          if ((pp.side === "B" ? "B" : "A") === winSide) {
+            const c = Math.max(0, Math.min(9, Number(pp.points ?? 1)));
+            const q = Boolean(pp.queenCovered) && priorWinnerPts < 22 ? 3 : 0;
+            priorWinnerPts += c + q;
+          }
+        }
+        const coins = Math.max(0, Math.min(9, Number(p.points ?? 1)));
+        const queen = Boolean(p.queenCovered);
+        const queenAt22 = queen && priorWinnerPts >= 22;
+        const effectiveQueen = queen && !queenAt22 ? 3 : 0;
+        const total = coins + effectiveQueen;
+        const queenDesc = queenAt22
+          ? ", Queen 0 at 22+"
+          : effectiveQueen > 0
+          ? " + Queen"
+          : "";
+        return {
+          seq: ev.seq,
+          contextLabel: `Board ${boardNo}`,
           badge: `+${total}`,
-          badgeTone: queen ? "ochre" : "emerald",
-          headline: `Board Won — ${team}${queen ? " (Queen Covered)" : ""}`,
+          badgeTone: effectiveQueen > 0 ? "ochre" : "emerald",
+          headline: `Board ${boardNo} • ${team} won (+${total} pts: ${coins} ${coins === 1 ? "coin" : "coins"}${queenDesc})`,
           subline: `${total} points scored`,
           voided,
           rawEvent: ev,
         };
       }
       if (ev.eventType === "FOUL") {
+        const deducted = Boolean(p.deductPoint);
         return {
           seq: ev.seq,
-          contextLabel: "Board",
-          badge: "-1",
+          contextLabel: "Foul",
+          badge: deducted ? "-1" : "DUE",
           badgeTone: "crimson",
-          headline: `Foul Penalty — ${team}`,
-          subline: "1 point deducted",
+          headline: `Due / Foul Coin — ${team}`,
+          subline: deducted ? "1 point deducted" : "Penalty coin returned to board",
           voided,
           rawEvent: ev,
         };

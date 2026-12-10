@@ -558,6 +558,10 @@ export function reduceCricket(
     periodLabel,
     clock: resolveClockState(active, config),
     suggestedWinnerSide,
+    isMatchDecided:
+      (isSuperOver ? superOverComplete : innings2Complete) &&
+      suggestedWinnerSide !== null &&
+      suggestedWinnerSide !== "DRAW",
     activeEventCount: active.length,
     detail: {
       currentInningsIdx,

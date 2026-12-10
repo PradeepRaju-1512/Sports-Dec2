@@ -30,6 +30,7 @@ interface TableTennisScorerPanelProps {
   events: MatchEventRecord[];
   canActuallyScore: boolean;
   isLive: boolean;
+  isMatchDecided?: boolean;
   busy: boolean;
   highContrast: boolean;
   onSendEvent: (eventType: string, payloadJson: Record<string, unknown>) => Promise<void>;
@@ -56,13 +57,14 @@ export function TableTennisScorerPanel({
   events,
   canActuallyScore,
   isLive,
+  isMatchDecided = false,
   busy,
   highContrast,
   onSendEvent,
   onPatchEvent,
   onUndo,
 }: TableTennisScorerPanelProps) {
-  const interactive = canActuallyScore && isLive;
+  const interactive = canActuallyScore && isLive && !isMatchDecided;
   const [breakSec, setBreakSec] = useState<number>(0);
   const [breakLabel, setBreakLabel] = useState<string>("");
   const [showDrawer, setShowDrawer] = useState<boolean>(false);

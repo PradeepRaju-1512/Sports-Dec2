@@ -102,7 +102,7 @@ export function Modal({
         tabIndex={-1}
         className={`rdr-panel ${
           variant === "crimson" ? "rdr-border-crimson" : "border border-[var(--border-rule)]"
-        } rounded-lg ${maxWidthClass} w-full p-5 space-y-4 shadow-2xl focus:outline-none`}
+        } rounded-lg ${maxWidthClass} w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 space-y-4 shadow-2xl focus:outline-none`}
       >
         <div className="flex items-center justify-between gap-3 border-b border-[var(--border-rule)] pb-2.5">
           <h2 id={titleId} className="font-editorial text-xl sm:text-2xl text-[var(--ink-primary)]">

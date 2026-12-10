@@ -622,14 +622,27 @@ export function buildGenericSportBoxScore(
       leadersRight.push({ label: `${rosters.sideB.shortCode} Raid / Tackle`, value: `${stats.B.raid} / ${stats.B.tackle}` });
     }
   } else if (sportId === "carrom") {
-    const boards = (d.boards as Array<{ boardNumber: number; winner: Side; points: number; queenCovered: boolean }>) ?? [];
+    const boards = (d.boards as Array<{
+      boardNumber: number;
+      winner: Side;
+      coins?: number;
+      points: number;
+      queenCovered: boolean;
+      effectiveQueenBonus?: number;
+      queenIgnoredAt22?: boolean;
+    }>) ?? [];
     sections.push({
       title: "Board-by-Board Results",
-      columns: ["Board", "Winner", "Queen", "Points"],
+      columns: ["Board", "Winner", "Coins", "Queen", "Points"],
       rows: boards.map((b) => [
         `Board ${b.boardNumber}`,
         b.winner === "A" ? rosters.sideA.shortCode : rosters.sideB.shortCode,
-        b.queenCovered ? "Covered (+3)" : "No",
+        String(b.coins ?? (b.queenCovered ? Math.max(0, b.points - 3) : b.points)),
+        b.queenIgnoredAt22
+          ? "0 (22+ cutoff)"
+          : b.queenCovered && (b.effectiveQueenBonus ?? 3) > 0
+          ? "+3"
+          : "No",
         String(b.points),
       ]),
     });

@@ -2,7 +2,7 @@ export const FIXED_COLLEGE = "IIITT" as const;
 export const FIXED_COLLEGE_FULL = "Indian Institute of Information Technology Tiruchirappalli" as const;
 
 export type ProgramType = "BTECH" | "MTECH";
-export type StudentBatch = "1ST" | "2ND" | "3RD" | "4TH" | "MTECH";
+export type StudentBatch = "1ST" | "2ND" | "3RD" | "4TH" | "MTECH" | "ALUMNI";
 export type GenderTrack = "BOYS" | "GIRLS";
 export type SplitMode = "COMBINED" | "SEPARATE_BOYS_GIRLS";
 
@@ -78,25 +78,60 @@ export function computeSemesterRollover(
   }
 
   const prog: ProgramType = student.programType === "MTECH" ? "MTECH" : "BTECH";
-  const cap = maxSemesterForProgram(prog);
   const current = Math.max(1, student.currentSemester || 1);
 
-  if (current >= cap) {
+  if (prog === "MTECH") {
+    if (current <= 2) {
+      return {
+        action: "ADVANCE",
+        nextSemester: 3,
+        nextBatch: "MTECH",
+        isGraduated: false,
+        lastIncrementedTerm: term,
+      };
+    }
     return {
       action: "GRADUATE",
-      nextSemester: cap,
-      nextBatch: deriveBatchFromSemester(prog, cap),
+      nextSemester: 4,
+      nextBatch: "ALUMNI",
       isGraduated: true,
       lastIncrementedTerm: term,
     };
   }
 
-  const nextSemester = current + 1;
+  // B.Tech annual progression: 1ST (sem 1-2) -> 2ND (3) -> 3RD (5) -> 4TH (7) -> ALUMNI (8)
+  if (current <= 2) {
+    return {
+      action: "ADVANCE",
+      nextSemester: 3,
+      nextBatch: "2ND",
+      isGraduated: false,
+      lastIncrementedTerm: term,
+    };
+  }
+  if (current <= 4) {
+    return {
+      action: "ADVANCE",
+      nextSemester: 5,
+      nextBatch: "3RD",
+      isGraduated: false,
+      lastIncrementedTerm: term,
+    };
+  }
+  if (current <= 6) {
+    return {
+      action: "ADVANCE",
+      nextSemester: 7,
+      nextBatch: "4TH",
+      isGraduated: false,
+      lastIncrementedTerm: term,
+    };
+  }
   return {
-    action: "ADVANCE",
-    nextSemester,
-    nextBatch: deriveBatchFromSemester(prog, nextSemester),
-    isGraduated: false,
+    action: "GRADUATE",
+    nextSemester: 8,
+    nextBatch: "ALUMNI",
+    isGraduated: true,
     lastIncrementedTerm: term,
   };
 }

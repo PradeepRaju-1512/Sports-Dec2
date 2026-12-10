@@ -44,6 +44,7 @@ interface KhoKhoScorerPanelProps {
   clockOffsetMs: number;
   canActuallyScore: boolean;
   isLive: boolean;
+  isMatchDecided?: boolean;
   busy: boolean;
   highContrast: boolean;
   onSendEvent: (eventType: string, payloadJson: Record<string, unknown>) => Promise<void>;
@@ -83,12 +84,13 @@ export function KhoKhoScorerPanel({
   clockOffsetMs,
   canActuallyScore,
   isLive,
+  isMatchDecided = false,
   busy,
   highContrast,
   onSendEvent,
   onUndo,
 }: KhoKhoScorerPanelProps) {
-  const interactive = canActuallyScore && isLive;
+  const interactive = canActuallyScore && isLive && !isMatchDecided;
   const scoringAllowed = interactive && !detail.turnLocked;
 
   const [nowMs, setNowMs] = useState(() => Date.now() + clockOffsetMs);
@@ -508,7 +510,7 @@ export function KhoKhoScorerPanel({
                 onClick={() => handleDismissDefender()}
                 className="px-3 py-1.5 rounded bg-[#10B981] text-[#08080A] font-bold text-[11px] disabled:opacity-40"
               >
-                +1 {chasingTeam.shortCode} (Quick)
+                +1 {chasingTeam.shortCode} (Out)
               </button>
               <button
                 type="button"

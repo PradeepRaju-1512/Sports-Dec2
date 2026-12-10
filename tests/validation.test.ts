@@ -58,75 +58,143 @@ test("Security helpers enforce magic-byte image checks and strong session secret
   assert.equal(isWeakSessionSecret("a9F!k2Lm#8Qp$4Vz7Xw1Yb6Nc3Rt0Gh5Jk"), false);
 });
 
-test("Controlled semester rollover is idempotent per term, caps at graduation, and skips non-students", () => {
-  const btech2 = computeSemesterRollover(
+test("Controlled Academic Year rollover is idempotent per year, graduates 4TH BTech & 2ND MTech to ALUMNI, and skips non-students", () => {
+  // B.Tech 1ST -> 2ND -> 3RD -> 4TH -> GRADUATE (ALUMNI)
+  const btech1 = computeSemesterRollover(
     {
       accountType: "STUDENT",
       programType: "BTECH",
-      currentSemester: 2,
+      currentSemester: 1,
       lastIncrementedTerm: null,
       isGraduated: false,
     },
-    "ODD_2026"
+    "AY_2027_28"
   );
-  assert.deepEqual(btech2, {
+  assert.deepEqual(btech1, {
     action: "ADVANCE",
     nextSemester: 3,
     nextBatch: "2ND",
     isGraduated: false,
-    lastIncrementedTerm: "ODD_2026",
+    lastIncrementedTerm: "AY_2027_28",
   });
 
-  // Same term rollover must be skipped (idempotent)
+  // Same academic year rollover must be skipped (idempotent)
   const repeat = computeSemesterRollover(
     {
       accountType: "STUDENT",
       programType: "BTECH",
       currentSemester: 3,
-      lastIncrementedTerm: "ODD_2026",
+      lastIncrementedTerm: "AY_2027_28",
       isGraduated: false,
     },
-    "ODD_2026"
+    "AY_2027_28"
   );
   assert.deepEqual(repeat, { action: "SKIP", reason: "ALREADY_ROLLED" });
 
-  // B.Tech Sem 8 caps and marks graduated instead of 5th year
-  const btechCap = computeSemesterRollover(
+  const btech2 = computeSemesterRollover(
+    {
+      accountType: "STUDENT",
+      programType: "BTECH",
+      currentSemester: 3,
+      lastIncrementedTerm: "AY_2027_28",
+      isGraduated: false,
+    },
+    "AY_2028_29"
+  );
+  assert.deepEqual(btech2, {
+    action: "ADVANCE",
+    nextSemester: 5,
+    nextBatch: "3RD",
+    isGraduated: false,
+    lastIncrementedTerm: "AY_2028_29",
+  });
+
+  const btech3 = computeSemesterRollover(
+    {
+      accountType: "STUDENT",
+      programType: "BTECH",
+      currentSemester: 5,
+      lastIncrementedTerm: "AY_2028_29",
+      isGraduated: false,
+    },
+    "AY_2029_30"
+  );
+  assert.deepEqual(btech3, {
+    action: "ADVANCE",
+    nextSemester: 7,
+    nextBatch: "4TH",
+    isGraduated: false,
+    lastIncrementedTerm: "AY_2029_30",
+  });
+
+  // B.Tech 4TH year graduates to ALUMNI
+  const btechGrad = computeSemesterRollover(
+    {
+      accountType: "STUDENT",
+      programType: "BTECH",
+      currentSemester: 7,
+      lastIncrementedTerm: "AY_2029_30",
+      isGraduated: false,
+    },
+    "AY_2030_31"
+  );
+  assert.deepEqual(btechGrad, {
+    action: "GRADUATE",
+    nextSemester: 8,
+    nextBatch: "ALUMNI",
+    isGraduated: true,
+    lastIncrementedTerm: "AY_2030_31",
+  });
+
+  // M.Tech 2-year progression: Sem 1 -> Sem 3 -> GRADUATE (ALUMNI)
+  const mtech1 = computeSemesterRollover(
+    {
+      accountType: "STUDENT",
+      programType: "MTECH",
+      currentSemester: 1,
+      lastIncrementedTerm: null,
+      isGraduated: false,
+    },
+    "AY_2027_28"
+  );
+  assert.deepEqual(mtech1, {
+    action: "ADVANCE",
+    nextSemester: 3,
+    nextBatch: "MTECH",
+    isGraduated: false,
+    lastIncrementedTerm: "AY_2027_28",
+  });
+
+  const mtechGrad = computeSemesterRollover(
+    {
+      accountType: "STUDENT",
+      programType: "MTECH",
+      currentSemester: 3,
+      lastIncrementedTerm: "AY_2027_28",
+      isGraduated: false,
+    },
+    "AY_2028_29"
+  );
+  assert.deepEqual(mtechGrad, {
+    action: "GRADUATE",
+    nextSemester: 4,
+    nextBatch: "ALUMNI",
+    isGraduated: true,
+    lastIncrementedTerm: "AY_2028_29",
+  });
+
+  // Already graduated skipped
+  const alreadyGrad = computeSemesterRollover(
     {
       accountType: "STUDENT",
       programType: "BTECH",
       currentSemester: 8,
-      lastIncrementedTerm: "ODD_2026",
-      isGraduated: false,
+      lastIncrementedTerm: "AY_2027_28",
+      isGraduated: true,
     },
-    "EVEN_2027"
+    "AY_2028_29"
   );
-  assert.deepEqual(btechCap, {
-    action: "GRADUATE",
-    nextSemester: 8,
-    nextBatch: "4TH",
-    isGraduated: true,
-    lastIncrementedTerm: "EVEN_2027",
-  });
-
-  // M.Tech Sem 4 caps and marks graduated
-  const mtechCap = computeSemesterRollover(
-    {
-      accountType: "STUDENT",
-      programType: "MTECH",
-      currentSemester: 4,
-      lastIncrementedTerm: null,
-      isGraduated: false,
-    },
-    "EVEN_2027"
-  );
-  assert.deepEqual(mtechCap, {
-    action: "GRADUATE",
-    nextSemester: 4,
-    nextBatch: "MTECH",
-    isGraduated: true,
-    lastIncrementedTerm: "EVEN_2027",
-  });
+  assert.deepEqual(alreadyGrad, { action: "SKIP", reason: "ALREADY_GRADUATED" });
 
   // Non-student accounts skipped
   const faculty = computeSemesterRollover(
@@ -137,7 +205,7 @@ test("Controlled semester rollover is idempotent per term, caps at graduation, a
       lastIncrementedTerm: null,
       isGraduated: false,
     },
-    "ODD_2026"
+    "AY_2027_28"
   );
   assert.deepEqual(faculty, { action: "SKIP", reason: "NON_STUDENT" });
 });

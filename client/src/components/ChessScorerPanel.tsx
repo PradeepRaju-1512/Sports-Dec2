@@ -37,6 +37,7 @@ interface ChessScorerPanelProps {
   detail: ChessFixtureDetail;
   canActuallyScore: boolean;
   isLive: boolean;
+  isMatchDecided?: boolean;
   busy: boolean;
   highContrast: boolean;
   onSendEvent: (eventType: string, payloadJson: Record<string, unknown>) => Promise<void>;
@@ -66,11 +67,12 @@ export function ChessScorerPanel({
   detail,
   canActuallyScore,
   isLive,
+  isMatchDecided = false,
   busy,
   highContrast,
   onSendEvent,
 }: ChessScorerPanelProps) {
-  const interactive = canActuallyScore && isLive;
+  const interactive = canActuallyScore && isLive && !isMatchDecided;
   const [selectedBoardNo, setSelectedBoardNo] = useState<number>(1);
   const [projectorMode, setProjectorMode] = useState<boolean>(false);
   const [flipped, setFlipped] = useState<boolean>(false);
@@ -393,7 +395,7 @@ export function ChessScorerPanel({
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
           <div className="rdr-panel rounded-lg p-4 border border-[#D97706] space-y-3 text-center">
             <div className="font-editorial text-lg text-[#F59E0B]">Choose Promotion</div>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {(
                 [
                   { k: "q", label: "♛ Q" },

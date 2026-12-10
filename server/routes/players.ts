@@ -20,7 +20,11 @@ import { hasGlobalSportsAuthority } from "../middleware/rbac.ts";
 import { recordAuditLog } from "../lib/audit.ts";
 import { parsePositiveIntId } from "../lib/http.ts";
 import { isTrustedUploadUrl } from "../lib/storage.ts";
-import { FIXED_COLLEGE, maxSemesterForProgram } from "../../shared/academic.ts";
+import {
+  defaultSemesterForBatch,
+  FIXED_COLLEGE,
+  maxSemesterForProgram,
+} from "../../shared/academic.ts";
 
 const router = Router();
 
@@ -216,7 +220,7 @@ router.patch("/:id/academic", requireAuth, async (req, res) => {
     batch: z.enum(["1ST", "2ND", "3RD", "4TH", "MTECH"]),
     branch: z.string().trim().min(2).max(40).optional().nullable(),
     programType: z.enum(["BTECH", "MTECH"]),
-    currentSemester: z.number().int().min(1).max(8),
+    currentSemester: z.number().int().min(1).max(8).optional(),
     isGraduated: z.boolean().default(false),
     gender: z.enum(["BOYS", "GIRLS"]).optional(),
   });
@@ -226,8 +230,10 @@ router.patch("/:id/academic", requireAuth, async (req, res) => {
     return;
   }
 
+  const resolvedSemester =
+    parsed.data.currentSemester ?? defaultSemesterForBatch(parsed.data.batch);
   const cap = maxSemesterForProgram(parsed.data.programType);
-  if (parsed.data.currentSemester > cap) {
+  if (resolvedSemester > cap) {
     res.status(400).json({
       error: `Semester cannot exceed ${cap} for ${parsed.data.programType}.`,
     });
@@ -248,7 +254,7 @@ router.patch("/:id/academic", requireAuth, async (req, res) => {
         college: FIXED_COLLEGE,
         batch: parsed.data.batch,
         programType: parsed.data.programType,
-        currentSemester: parsed.data.currentSemester,
+        currentSemester: resolvedSemester,
         isGraduated: parsed.data.isGraduated,
         ...(parsed.data.branch !== undefined
           ? { branch: parsed.data.branch?.trim().toUpperCase() || null }
@@ -265,7 +271,7 @@ router.patch("/:id/academic", requireAuth, async (req, res) => {
           college: FIXED_COLLEGE,
           batch: parsed.data.batch,
           programType: parsed.data.programType,
-          currentSemester: parsed.data.currentSemester,
+          currentSemester: resolvedSemester,
           isGraduated: parsed.data.isGraduated,
           ...(parsed.data.gender ? { gender: parsed.data.gender } : {}),
         })
@@ -275,7 +281,7 @@ router.patch("/:id/academic", requireAuth, async (req, res) => {
     await recordAuditLog(tx, req.actor!.id, "ACADEMIC_OVERRIDE", "player_profiles", profileId, {
       batch: parsed.data.batch,
       programType: parsed.data.programType,
-      currentSemester: parsed.data.currentSemester,
+      currentSemester: resolvedSemester,
       isGraduated: parsed.data.isGraduated,
     });
 

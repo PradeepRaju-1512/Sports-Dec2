@@ -1,4 +1,4 @@
-import { and, eq, inArray, notInArray } from "drizzle-orm";
+import { and, eq, inArray, notInArray, or } from "drizzle-orm";
 import { db } from "../db/index.ts";
 import { clubMemberships, playerProfiles, userRoles, users } from "../db/schema.ts";
 import type { SessionActor } from "../middleware/auth.ts";
@@ -12,7 +12,7 @@ export async function getExcludedNonStudentIds(): Promise<number[]> {
   const nonStudentAccounts = await db
     .select({ id: users.id })
     .from(users)
-    .where(notInArray(users.accountType, ["STUDENT"]));
+    .where(or(notInArray(users.accountType, ["STUDENT"]), eq(users.isGraduated, true)));
 
   const nonStudentRoleHolders = await db
     .select({ userId: userRoles.userId })
@@ -31,6 +31,9 @@ export async function assertStudentCandidate(userId: number): Promise<string | n
   const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   if (!u || u.accountType !== "STUDENT") {
     return "Selected account is not an eligible student account.";
+  }
+  if (u.isGraduated) {
+    return "Graduated alumni accounts cannot be selected for active student roles.";
   }
   const activeRoles = await db
     .select({ roleCode: userRoles.roleCode })

@@ -193,7 +193,7 @@ export async function loadActorById(
         onboardingComplete: u.onboardingComplete,
         sessionVersion: u.sessionVersion ?? 1,
         playerProfileId: profileRows[0]?.id ?? null,
-        roles: activeRoles,
+        roles: u.isGraduated ? [] : activeRoles,
       }
     : null;
 
@@ -310,6 +310,12 @@ export async function attachSession(req: Request, _res: Response, next: NextFunc
 export function requireAuth(req: Request, res: Response, next: NextFunction) {
   if (!req.actor) {
     res.status(401).json({ error: "Authentication required. Please sign in with your @iiitt.ac.in account." });
+    return;
+  }
+  if (req.actor.isGraduated) {
+    res.status(403).json({
+      error: "Your student account has graduated. You now have read-only public guest access.",
+    });
     return;
   }
   next();

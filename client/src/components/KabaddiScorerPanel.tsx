@@ -48,6 +48,7 @@ interface KabaddiScorerPanelProps {
   clockOffsetMs: number;
   canActuallyScore: boolean;
   isLive: boolean;
+  isMatchDecided?: boolean;
   busy: boolean;
   highContrast: boolean;
   onSendEvent: (eventType: string, payloadJson: Record<string, unknown>) => Promise<void>;
@@ -80,12 +81,13 @@ export function KabaddiScorerPanel({
   clockOffsetMs,
   canActuallyScore,
   isLive,
+  isMatchDecided = false,
   busy,
   highContrast,
   onSendEvent,
   onUndo,
 }: KabaddiScorerPanelProps) {
-  const interactive = canActuallyScore && isLive;
+  const interactive = canActuallyScore && isLive && !isMatchDecided;
   const [nowMs, setNowMs] = useState(() => Date.now() + clockOffsetMs);
 
   // Raid builder state
@@ -390,9 +392,9 @@ export function KabaddiScorerPanel({
                     }
                   >
                     {meta.doOrDie >= 2
-                      ? "DO-OR-DIE (3rd)"
+                      ? "2 Empty Raids (Do-or-Die Next)"
                       : meta.doOrDie === 1
-                      ? "Empty 1"
+                      ? "1 Empty Raid"
                       : "Fresh Raid"}
                   </span>
                 </div>
@@ -632,7 +634,7 @@ export function KabaddiScorerPanel({
                     : "bg-[#161618] border-white/15"
                 }`}
               >
-                Tech +{techPoints || 1}
+                Technical Pt (+{techPoints || 1})
               </button>
               {willAllOut && (
                 <span className="px-2 py-0.5 rounded bg-[#10B981]/20 text-[#10B981] font-bold text-[10px] uppercase">
@@ -668,7 +670,7 @@ export function KabaddiScorerPanel({
               }
               className="w-full py-2.5 rounded bg-[#D97706] hover:bg-[#F59E0B] text-[#08080A] font-bold uppercase disabled:opacity-40"
             >
-              Log Atomic Raid ({effectiveTouches + (bonusPoint ? 1 : 0) + (willAllOut ? 2 : 0) + techPoints} Raid /{" "}
+              Log Multi-Point Raid (+{effectiveTouches + (bonusPoint ? 1 : 0) + (willAllOut ? 2 : 0) + techPoints} Raid /{" "}
               {raiderOutAfter ? (detail.superTackleActive ? 2 : 1) : 0} Def)
             </button>
           </div>

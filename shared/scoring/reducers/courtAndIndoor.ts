@@ -147,6 +147,7 @@ export function reduceSetSport(
     periodLabel: `Set ${sets.length} of ${bestOfGames}`,
     clock: resolveClockState(active, config),
     suggestedWinnerSide,
+    isMatchDecided: setsWonA >= setsNeeded || setsWonB >= setsNeeded,
     activeEventCount: active.length,
     detail: {
       bestOfGames,

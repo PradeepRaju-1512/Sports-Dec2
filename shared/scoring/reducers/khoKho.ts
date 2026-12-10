@@ -437,6 +437,7 @@ export function reduceKhoKho(
       accumulatedMs: turnClock.elapsedMs,
     },
     suggestedWinnerSide: scoreA > scoreB ? "A" : scoreB > scoreA ? "B" : null,
+    isMatchDecided: innings === 2 && turn >= 4 && turnLocked && scoreA !== scoreB,
     activeEventCount: active.length,
     detail: detail as unknown as Record<string, unknown>,
   };

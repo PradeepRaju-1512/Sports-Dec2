@@ -40,6 +40,7 @@ interface VolleyballScorerPanelProps {
   events: MatchEventRecord[];
   canActuallyScore: boolean;
   isLive: boolean;
+  isMatchDecided?: boolean;
   busy: boolean;
   highContrast: boolean;
   onSendEvent: (eventType: string, payloadJson: Record<string, unknown>) => Promise<void>;
@@ -69,13 +70,14 @@ export function VolleyballScorerPanel({
   events,
   canActuallyScore,
   isLive,
+  isMatchDecided = false,
   busy,
   highContrast,
   onSendEvent,
   onPatchEvent,
   onUndo,
 }: VolleyballScorerPanelProps) {
-  const interactive = canActuallyScore && isLive;
+  const interactive = canActuallyScore && isLive && !isMatchDecided;
 
   // Local UI state (non-blocking)
   const [timeoutSecLeft, setTimeoutSecLeft] = useState<number>(0);

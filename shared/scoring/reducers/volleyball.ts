@@ -380,6 +380,9 @@ export function reduceVolleyball(
     periodLabel: phase === "PENALTIES" ? "Penalties" : `Set ${currentSet.setNumber} of ${bestOfGames}`,
     clock: { running: false, anchorEpochMs: null, accumulatedMs: 0 },
     suggestedWinnerSide,
+    isMatchDecided:
+      (!pendingEndSetConfirm && (setsWonA >= setsNeeded || setsWonB >= setsNeeded)) ||
+      (phase === "PENALTIES" && suggestedWinnerSide !== null),
     activeEventCount: active.length,
     detail: detail as unknown as Record<string, unknown>,
   };

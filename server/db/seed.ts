@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { db, pool } from "./index.ts";
+import { defaultSemesterForBatch } from "../../shared/academic.ts";
 import {
   users,
   playerProfiles,
@@ -489,10 +490,17 @@ export async function runSeed(options?: { reset?: boolean }) {
     { email: "251104@iiitt.ac.in", name: "Ishaan Roy", rollNumber: "251104", batch: "1ST", hostel: "Amaravathi Hostel", qrCodeToken: "IIITT-QR-251104", accountType: "STUDENT", onboardingComplete: true },
     { email: "241188@iiitt.ac.in", name: "Riya Nair", rollNumber: "241188", batch: "2ND", hostel: "Vaigai Hostel", qrCodeToken: "IIITT-QR-241188", accountType: "STUDENT", onboardingComplete: true },
     { email: "raju@iiitt.ac.in", name: "raju", rollNumber: "241199", batch: "2ND", hostel: "Bhavani Hostel", qrCodeToken: "IIITT-QR-241199", accountType: "STUDENT", onboardingComplete: true },
-    { email: "262101@iiitt.ac.in", name: "Karthik Subramanian", rollNumber: "262101", batch: "MTECH", programType: "MTECH", currentSemester: 2, hostel: "Cauvery Hostel", qrCodeToken: "IIITT-QR-262101", accountType: "STUDENT", onboardingComplete: true },
+    { email: "262101@iiitt.ac.in", name: "Karthik Subramanian", rollNumber: "262101", batch: "MTECH", programType: "MTECH", currentSemester: defaultSemesterForBatch("MTECH"), hostel: "Cauvery Hostel", qrCodeToken: "IIITT-QR-262101", accountType: "STUDENT", onboardingComplete: true },
     { email: "sysadmin@iiitt.ac.in", name: "System Administrator", rollNumber: "SYS-01", batch: "STAFF", hostel: null, qrCodeToken: "IIITT-QR-SYS-01", accountType: "SYSTEM", onboardingComplete: true },
   ];
-  const insertedUsers = await db.insert(users).values(userSeeds).returning();
+  const normalizedUserSeeds = userSeeds.map((u) => ({
+    ...u,
+    currentSemester:
+      u.accountType === "STUDENT"
+        ? defaultSemesterForBatch(u.batch)
+        : 1,
+  }));
+  const insertedUsers = await db.insert(users).values(normalizedUserSeeds).returning();
   const userByEmail = Object.fromEntries(insertedUsers.map((u) => [u.email, u]));
 
   const branches = ["CSE", "ECE", "CSE", "ECE", "CSE", "ECE", "CSE", "CSE", "ECE", "ME", "CSE", "ECE", "CSE", "ECE", "ECE", "CSE", "CSE", "SYS"];
@@ -500,6 +508,8 @@ export async function runSeed(options?: { reset?: boolean }) {
     userId: u.id,
     displayName: u.name,
     batch: u.batch,
+    programType: u.programType,
+    currentSemester: u.currentSemester,
     branch: branches[i] ?? "CSE",
     rollNumber: u.rollNumber,
     bio: u.accountType === "STUDENT" ? "IIITT Varsity & Intra-Campus Competitor" : u.name,

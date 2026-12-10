@@ -196,7 +196,7 @@ export function StudentSearchPicker(props: StudentSearchPickerProps) {
       </div>
 
       {open && !disabled && (
-        <div className="absolute left-0 right-0 z-50 mt-1 max-h-52 overflow-y-auto rounded border border-[var(--border-rule)] bg-[var(--bg-panel)] shadow-2xl divide-y divide-white/5">
+        <div className="absolute left-0 right-0 z-50 mt-1 w-full max-w-full overflow-x-hidden max-h-52 overflow-y-auto rounded border border-[var(--border-rule)] bg-[var(--bg-panel)] shadow-2xl divide-y divide-white/5">
           {loading ? (
             <div className="px-3 py-2 text-[11px] text-[#8B8680]">Searching students...</div>
           ) : visibleResults.length === 0 ? (
@@ -210,7 +210,7 @@ export function StudentSearchPicker(props: StudentSearchPickerProps) {
                   key={s.userId}
                   type="button"
                   onClick={() => handleSelect(s)}
-                  className={`w-full text-left px-3 py-2 flex items-center justify-between gap-2 text-[11px] transition ${
+                  className={`w-full min-w-0 text-left px-3 py-2 flex items-center justify-between gap-2 text-[11px] transition ${
                     isSelected
                       ? "bg-[#D97706]/20 text-[#F59E0B] font-semibold"
                       : "hover:bg-[#B91C1C]/15 text-[var(--ink-primary)]"

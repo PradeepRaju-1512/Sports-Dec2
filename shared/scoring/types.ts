@@ -55,6 +55,7 @@ export interface DerivedMatchState {
   periodLabel: string;
   clock: ClockState;
   suggestedWinnerSide: Side | "DRAW" | null;
+  isMatchDecided?: boolean;
   activeEventCount: number;
   detail: Record<string, unknown>;
 }

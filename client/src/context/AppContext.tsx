@@ -378,12 +378,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const hasRole = useCallback(
-    (code: string) => Boolean(user?.roles.some((r) => r.roleCode === code)),
+    (code: string) => {
+      if (!user || user.isGraduated) return false;
+      return Boolean(user.roles.some((r) => r.roleCode === code));
+    },
     [user]
   );
 
   const hasGlobalSportsAuthority =
-    hasRole("FACULTY_ADVISOR") || hasRole("SPORTS_SECRETARY");
+    !user?.isGraduated &&
+    (hasRole("FACULTY_ADVISOR") || hasRole("SPORTS_SECRETARY"));
 
   return (
     <AppContext.Provider
@@ -417,7 +421,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         role="status"
         aria-live="polite"
         aria-atomic="false"
-        className="fixed bottom-20 right-4 z-[90] flex flex-col gap-2 max-w-sm md:bottom-6 pointer-events-none"
+        className="fixed bottom-20 inset-x-3 sm:inset-x-auto sm:right-4 z-[90] flex flex-col gap-2 max-w-[calc(100vw-1.5rem)] sm:max-w-sm md:bottom-6 pointer-events-none"
       >
         {toasts.map((t) => (
           <div

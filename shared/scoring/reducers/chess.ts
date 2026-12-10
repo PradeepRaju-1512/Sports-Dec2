@@ -393,6 +393,7 @@ export function reduceChess(
     periodLabel: `${detail.finishedBoards}/${detail.totalBoards} Boards Finished`,
     clock: resolveClockState(events.filter((e) => !e.voided), config),
     suggestedWinnerSide,
+    isMatchDecided: suggestedWinnerSide !== null,
     activeEventCount: activeCount,
     detail: detail as unknown as Record<string, unknown>,
   };

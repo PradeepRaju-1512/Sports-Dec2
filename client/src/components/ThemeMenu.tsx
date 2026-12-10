@@ -49,7 +49,7 @@ export function ThemeMenu({ compact = false, label = "Theme" }: { compact?: bool
       </button>
 
       {open && (
-        <div className="theme-popover absolute right-0 mt-1.5 w-36 rounded-lg border border-[var(--border-rule)] bg-[var(--bg-panel)] text-[var(--ink-primary)] p-2 shadow-2xl z-50 space-y-1.5">
+        <div className="theme-popover fixed right-3 top-14 sm:absolute sm:right-0 sm:top-full sm:mt-1.5 w-40 max-w-[calc(100vw-1.5rem)] rounded-lg border border-[var(--border-rule)] bg-[var(--bg-panel)] text-[var(--ink-primary)] p-2 shadow-2xl z-50 space-y-1.5">
           <div className="text-[10px] uppercase tracking-wider text-[var(--ink-muted)] font-bold px-1">
             Display Theme
           </div>
